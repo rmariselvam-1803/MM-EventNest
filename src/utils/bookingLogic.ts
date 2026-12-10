@@ -1,0 +1,185 @@
+import type {
+  BookingDraft,
+  PaymentInput,
+  Seat,
+  SeatZone,
+  TicketOrder,
+} from '../types';
+
+export interface BookingTotals {
+  subtotal: number;
+  advanceAmount: number;
+  balanceAmount: number;
+}
+
+export function calculateBookingTotals(
+  planPrice: number,
+  guestCount: number,
+  isPerPerson: boolean = false
+): BookingTotals {
+  const multiplier = isPerPerson ? Math.max(1, Math.floor(guestCount || 1)) : 1;
+  const subtotal = Math.max(0, Math.round(planPrice * multiplier));
+  const advanceAmount = Math.round(subtotal * 0.3);
+  const balanceAmount = subtotal - advanceAmount;
+  return { subtotal, advanceAmount, balanceAmount };
+}
+
+export interface SeatSummary {
+  count: number;
+  subtotal: number;
+  convenienceFee: number;
+  total: number;
+  byZone: Record<SeatZone, number>;
+}
+
+export function calculateSeatsSummary(
+  selectedSeatIds: string[],
+  seats: Seat[]
+): SeatSummary {
+  const seatMap = new Map(seats.map((s) => [s.id, s]));
+  const byZone: Record<SeatZone, number> = { vip: 0, gold: 0, regular: 0 };
+  let subtotal = 0;
+  let count = 0;
+
+  for (const id of selectedSeatIds) {
+    const seat = seatMap.get(id);
+    if (!seat) continue;
+    subtotal += seat.price;
+    byZone[seat.zone] += 1;
+    count += 1;
+  }
+
+  const convenienceFee = count > 0 ? Math.round(subtotal * 0.05) : 0;
+  return {
+    count,
+    subtotal,
+    convenienceFee,
+    total: subtotal + convenienceFee,
+    byZone,
+  };
+}
+
+export function validateBookingStep(
+  step: number,
+  draft: BookingDraft
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+
+  if (step === 1) {
+    if (!draft.serviceId) errors.serviceId = 'Please choose a service.';
+    if (!draft.planId) errors.planId = 'Please choose a plan.';
+  }
+
+  if (step === 2) {
+    if (!draft.eventDate.trim()) {
+      errors.eventDate = 'Please select an event date.';
+    }
+    if (!draft.city.trim() || draft.city.trim().length < 2) {
+      errors.city = 'Please enter the event city.';
+    }
+    if (!draft.venue.trim() || draft.venue.trim().length < 3) {
+      errors.venue = 'Please specify a venue or preferred destination.';
+    }
+    if (!Number.isFinite(draft.guestCount) || draft.guestCount < 1) {
+      errors.guestCount = 'Please enter at least 1 guest or traveler.';
+    }
+  }
+
+  if (step === 3) {
+    if (!draft.customerName.trim() || draft.customerName.trim().length < 2) {
+      errors.customerName = 'Please enter your full name.';
+    }
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailPattern.test(draft.customerEmail.trim())) {
+      errors.customerEmail = 'Please enter a valid email address.';
+    }
+    const digitsOnly = draft.customerPhone.replace(/\D/g, '');
+    if (digitsOnly.length < 10) {
+      errors.customerPhone = 'Please enter a valid 10-digit phone number.';
+    }
+  }
+
+  return errors;
+}
+
+export function validateCheckoutPayment(
+  method: 'upi' | 'card',
+  input: PaymentInput
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  if (!input.holderName.trim() || input.holderName.trim().length < 2) {
+    errors.holderName = 'Please enter attendee full name.';
+  }
+  if (!emailPattern.test(input.holderEmail.trim())) {
+    errors.holderEmail = 'Please enter a valid email for e-ticket delivery.';
+  }
+
+  if (method === 'upi') {
+    const upiPattern = /^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/;
+    if (!upiPattern.test(input.upiId.trim())) {
+      errors.upiId = 'Enter a valid UPI ID (e.g. priya@okicici).';
+    }
+  } else {
+    if (!input.cardName.trim() || input.cardName.trim().length < 2) {
+      errors.cardName = 'Enter the name printed on the card.';
+    }
+    const cardDigits = input.cardNumber.replace(/\D/g, '');
+    if (cardDigits.length < 12 || cardDigits.length > 19) {
+      errors.cardNumber = 'Enter a valid 16-digit card number.';
+    }
+    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(input.cardExpiry.trim())) {
+      errors.cardExpiry = 'Use MM/YY format.';
+    }
+    if (!/^\d{3,4}$/.test(input.cardCvv.trim())) {
+      errors.cardCvv = 'Enter 3 or 4 digit CVV.';
+    }
+  }
+
+  return errors;
+}
+
+export interface ScanVerificationResult {
+  status: 'allowed' | 'already_used' | 'not_found';
+  ticket?: TicketOrder;
+  message: string;
+}
+
+export function verifyTicketScan(
+  rawCode: string,
+  tickets: TicketOrder[]
+): ScanVerificationResult {
+  const normalized = rawCode.trim().toUpperCase();
+  if (!normalized) {
+    return {
+      status: 'not_found',
+      message: 'Please enter or scan a ticket code.',
+    };
+  }
+
+  const found = tickets.find(
+    (t) => t.ticketCode.toUpperCase() === normalized || t.id.toUpperCase() === normalized
+  );
+
+  if (!found) {
+    return {
+      status: 'not_found',
+      message: `No valid concert ticket matches "${normalized}".`,
+    };
+  }
+
+  if (found.scanned) {
+    return {
+      status: 'already_used',
+      ticket: found,
+      message: `Already Used — Checked in at ${found.scannedAt ?? 'earlier today'}.`,
+    };
+  }
+
+  return {
+    status: 'allowed',
+    ticket: found,
+    message: 'Entry Allowed — Valid ticket verified for gate admission.',
+  };
+}

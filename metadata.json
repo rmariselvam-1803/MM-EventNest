@@ -1,0 +1,8 @@
+{
+  "name": "MM EventNest",
+  "description": "Luxury Event Management & Live Concert Ticket Booking Platform — Celebrate Every Moment.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

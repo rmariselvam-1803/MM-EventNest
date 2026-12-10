@@ -1,0 +1,716 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  MapPin,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+import type { Booking, BookingDraft, RoutePage, ServiceId, ServiceItem } from '../types';
+import { calculateBookingTotals, validateBookingStep } from '../utils/bookingLogic';
+import { formatDisplayDate, formatINR } from '../utils/format';
+
+interface BookingFormPageProps {
+  services: ServiceItem[];
+  initialServiceId: ServiceId;
+  initialPlanId?: string;
+  onCompleteBooking: (booking: Booking) => void;
+  onNavigate: (page: RoutePage) => void;
+}
+
+const STEPS = [
+  { num: 1, label: 'Select Plan' },
+  { num: 2, label: 'Event Details' },
+  { num: 3, label: 'Customer Info' },
+  { num: 4, label: 'Summary & Advance' },
+];
+
+export function BookingFormPage({
+  services,
+  initialServiceId,
+  initialPlanId,
+  onCompleteBooking,
+  onNavigate,
+}: BookingFormPageProps) {
+  const defaultService = services.find((s) => s.id === initialServiceId) || services[0];
+  const defaultPlan =
+    defaultService.plans.find((p) => p.id === initialPlanId) ||
+    defaultService.plans.find((p) => p.isPopular) ||
+    defaultService.plans[0];
+
+  const [step, setStep] = useState(1);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
+
+  const [draft, setDraft] = useState<BookingDraft>({
+    serviceId: defaultService.id,
+    planId: defaultPlan.id,
+    eventDate: '',
+    city: '',
+    venue: '',
+    guestCount: defaultService.isPerPerson ? 4 : 150,
+    customerName: '',
+    customerEmail: '',
+    customerPhone: '',
+    notes: '',
+  });
+
+  const activeService = useMemo(
+    () => services.find((s) => s.id === draft.serviceId) || services[0],
+    [services, draft.serviceId]
+  );
+
+  const activePlan = useMemo(
+    () => activeService.plans.find((p) => p.id === draft.planId) || activeService.plans[0],
+    [activeService, draft.planId]
+  );
+
+  const totals = useMemo(
+    () =>
+      calculateBookingTotals(
+        activePlan.price,
+        draft.guestCount,
+        Boolean(activeService.isPerPerson)
+      ),
+    [activePlan.price, draft.guestCount, activeService.isPerPerson]
+  );
+
+  const handleServiceChange = (newServiceId: ServiceId) => {
+    const svc = services.find((s) => s.id === newServiceId) || services[0];
+    const popular = svc.plans.find((p) => p.isPopular) || svc.plans[0];
+    setDraft((prev) => ({
+      ...prev,
+      serviceId: svc.id,
+      planId: popular.id,
+      guestCount: svc.isPerPerson ? 4 : 150,
+    }));
+    setErrors({});
+  };
+
+  const handleNext = () => {
+    const stepErrors = validateBookingStep(step, draft);
+    if (Object.keys(stepErrors).length > 0) {
+      setErrors(stepErrors);
+      return;
+    }
+    setErrors({});
+    setStep((s) => Math.min(4, s + 1));
+  };
+
+  const handleSubmitBooking = () => {
+    const step2Errors = validateBookingStep(2, draft);
+    const step3Errors = validateBookingStep(3, draft);
+    if (Object.keys(step2Errors).length > 0 || Object.keys(step3Errors).length > 0) {
+      setErrors({ ...step2Errors, ...step3Errors });
+      setStep(Object.keys(step2Errors).length > 0 ? 2 : 3);
+      return;
+    }
+
+    const newBooking: Booking = {
+      id: `MMB-2026-${Math.floor(4200 + Math.random() * 5700)}`,
+      serviceId: activeService.id,
+      serviceTitle: activeService.title,
+      planId: activePlan.id,
+      planName: activePlan.subtitle && activeService.isPerPerson
+        ? `${activePlan.name} (${activePlan.subtitle.split('·')[0].trim()})`
+        : activePlan.name,
+      eventDate: draft.eventDate,
+      city: draft.city.trim(),
+      venue: draft.venue.trim(),
+      guestCount: Math.max(1, Math.floor(draft.guestCount)),
+      customerName: draft.customerName.trim(),
+      customerEmail: draft.customerEmail.trim(),
+      customerPhone: draft.customerPhone.trim(),
+      notes: draft.notes.trim(),
+      totalAmount: totals.subtotal,
+      advanceAmount: totals.advanceAmount,
+      status: 'pending',
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+
+    onCompleteBooking(newBooking);
+    setConfirmedBooking(newBooking);
+  };
+
+  // Success Screen
+  if (confirmedBooking) {
+    return (
+      <div className="bg-[#FAF8F5] min-h-screen py-16 px-4 sm:px-6">
+        <div className="max-w-2xl mx-auto bg-white rounded-3xl p-8 sm:p-10 luxury-shadow border border-[#1E1B4B]/8 text-center space-y-6">
+          <div className="w-16 h-16 rounded-full bg-[#16A34A]/12 text-[#16A34A] flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-9 h-9" aria-hidden="true" />
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-[#16A34A]">Booking Request Confirmed</p>
+            <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#1E1B4B] mt-1">
+              Your Celebration Date is Reserved
+            </h1>
+            <p className="text-sm text-[#64748B] mt-2">
+              Reference <strong className="text-[#1E1B4B] tabular-nums">{confirmedBooking.id}</strong> ·
+              Our production director will reach out within 2 hours.
+            </p>
+          </div>
+
+          <div className="bg-[#FAF8F5] rounded-2xl p-6 text-left space-y-3 text-sm">
+            <div className="flex justify-between gap-4">
+              <span className="text-[#64748B]">Service &amp; Plan</span>
+              <span className="font-semibold text-[#1E1B4B] text-right">
+                {confirmedBooking.serviceTitle} — {confirmedBooking.planName}
+              </span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-[#64748B]">Event Date &amp; Location</span>
+              <span className="font-medium text-[#1E1B4B] text-right">
+                {formatDisplayDate(confirmedBooking.eventDate)} · {confirmedBooking.venue},{' '}
+                {confirmedBooking.city}
+              </span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-[#64748B]">Customer</span>
+              <span className="font-medium text-[#1E1B4B]">{confirmedBooking.customerName}</span>
+            </div>
+            <div className="pt-3 border-t border-[#1E1B4B]/10 flex justify-between gap-4">
+              <span className="text-[#64748B]">Package Total</span>
+              <span className="font-semibold text-[#1E1B4B] tabular-nums">
+                {formatINR(confirmedBooking.totalAmount)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="font-semibold text-[#16A34A]">30% Advance Recorded</span>
+              <span className="font-bold text-[#16A34A] tabular-nums">
+                {formatINR(confirmedBooking.advanceAmount)}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('my-bookings')}
+              className="btn-gold px-7 py-3.5 rounded-2xl text-sm font-semibold"
+            >
+              View My Bookings
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('home')}
+              className="px-6 py-3.5 rounded-2xl text-sm font-semibold text-[#1E1B4B] border border-[#1E1B4B]/15 hover:bg-[#FAF8F5] transition-colors"
+            >
+              Return Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-[#FAF8F5] min-h-screen pb-20">
+      <section className="hero-gradient text-white py-12 sm:py-14">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6">
+          <p className="text-sm font-semibold text-[#F5B841]">Event Reservation</p>
+          <h1 className="font-serif text-3xl sm:text-4xl font-bold mt-1">
+            Reserve Your Experience
+          </h1>
+
+          {/* Stepper */}
+          <ol className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-8">
+            {STEPS.map((s) => {
+              const active = s.num === step;
+              const done = s.num < step;
+              return (
+                <li
+                  key={s.num}
+                  className={`rounded-2xl px-4 py-3 border transition-colors flex items-center gap-3 ${
+                    active
+                      ? 'bg-white/15 border-[#F5B841] text-white'
+                      : done
+                      ? 'bg-[#16A34A]/20 border-[#16A34A]/50 text-white'
+                      : 'bg-white/5 border-white/15 text-white/60'
+                  }`}
+                >
+                  <span
+                    className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 tabular-nums ${
+                      active
+                        ? 'bg-[#F5B841] text-[#1E1B4B]'
+                        : done
+                        ? 'bg-[#16A34A] text-white'
+                        : 'bg-white/15 text-white'
+                    }`}
+                  >
+                    {done ? '✓' : s.num}
+                  </span>
+                  <span className="text-xs sm:text-sm font-medium whitespace-nowrap truncate">
+                    {s.label}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </section>
+
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 -mt-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Main Form Card */}
+          <div className="lg:col-span-8 bg-white rounded-3xl p-6 sm:p-8 luxury-shadow border border-[#1E1B4B]/8">
+            {step === 1 && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="font-serif text-2xl font-bold text-[#1E1B4B]">
+                    Step 1: Choose Service &amp; Package Plan
+                  </h2>
+                  <p className="text-sm text-[#64748B] mt-1">
+                    Select your event division and preferred tier.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="booking-service"
+                    className="block text-sm font-medium text-[#1E1B4B] mb-2"
+                  >
+                    Event Service
+                  </label>
+                  <select
+                    id="booking-service"
+                    value={draft.serviceId}
+                    onChange={(e) => handleServiceChange(e.target.value as ServiceId)}
+                    className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 bg-[#FAF8F5] text-sm font-medium text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                  >
+                    {services.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-3">
+                  <span className="block text-sm font-medium text-[#1E1B4B]">Select Plan Tier</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {activeService.plans.map((plan) => {
+                      const selected = draft.planId === plan.id;
+                      return (
+                        <button
+                          key={plan.id}
+                          type="button"
+                          onClick={() => setDraft((prev) => ({ ...prev, planId: plan.id }))}
+                          className={`text-left rounded-2xl p-4 border-2 transition-all ${
+                            selected
+                              ? 'border-[#4C1D95] bg-[#4C1D95]/5'
+                              : 'border-[#1E1B4B]/10 hover:border-[#4C1D95]/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-sm text-[#1E1B4B]">
+                              {plan.name}
+                            </span>
+                            {plan.isPopular && (
+                              <span className="text-[10px] font-bold text-[#4C1D95] bg-[#F5B841]/30 px-2 py-0.5 rounded-full">
+                                Popular
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-serif text-2xl font-bold text-[#1E1B4B] mt-2 tabular-nums">
+                            {formatINR(plan.price)}
+                          </p>
+                          <p className="text-xs text-[#64748B] mt-1">
+                            {plan.subtitle || plan.unitLabel}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {activeService.isPerPerson && (
+                  <div>
+                    <label
+                      htmlFor="travelers-count"
+                      className="block text-sm font-medium text-[#1E1B4B] mb-2"
+                    >
+                      Number of Travelers (Per-Person Pricing)
+                    </label>
+                    <input
+                      id="travelers-count"
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={draft.guestCount}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          guestCount: Math.max(1, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="w-40 px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm font-medium text-[#1E1B4B] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="font-serif text-2xl font-bold text-[#1E1B4B]">
+                    Step 2: Event Schedule &amp; Venue
+                  </h2>
+                  <p className="text-sm text-[#64748B] mt-1">
+                    Tell us when and where you would like to celebrate.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div>
+                    <label
+                      htmlFor="event-date"
+                      className="block text-sm font-medium text-[#1E1B4B] mb-1.5"
+                    >
+                      Event Date *
+                    </label>
+                    <input
+                      id="event-date"
+                      type="date"
+                      value={draft.eventDate}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, eventDate: e.target.value }))}
+                      className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                    />
+                    {errors.eventDate && (
+                      <p className="text-xs text-[#DC2626] mt-1">{errors.eventDate}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="event-city"
+                      className="block text-sm font-medium text-[#1E1B4B] mb-1.5"
+                    >
+                      City / Destination *
+                    </label>
+                    <input
+                      id="event-city"
+                      type="text"
+                      placeholder="e.g. Chennai, Bengaluru, Goa"
+                      value={draft.city}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, city: e.target.value }))}
+                      className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                    />
+                    {errors.city && <p className="text-xs text-[#DC2626] mt-1">{errors.city}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="event-venue"
+                      className="block text-sm font-medium text-[#1E1B4B] mb-1.5"
+                    >
+                      Preferred Venue / Resort *
+                    </label>
+                    <input
+                      id="event-venue"
+                      type="text"
+                      placeholder="e.g. ITC Grand Chola or Taj Coromandel"
+                      value={draft.venue}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, venue: e.target.value }))}
+                      className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                    />
+                    {errors.venue && <p className="text-xs text-[#DC2626] mt-1">{errors.venue}</p>}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="event-guests"
+                      className="block text-sm font-medium text-[#1E1B4B] mb-1.5"
+                    >
+                      {activeService.isPerPerson ? 'Travelers *' : 'Expected Guests *'}
+                    </label>
+                    <input
+                      id="event-guests"
+                      type="number"
+                      min={1}
+                      value={draft.guestCount}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, guestCount: Number(e.target.value) || 0 }))
+                      }
+                      className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                    />
+                    {errors.guestCount && (
+                      <p className="text-xs text-[#DC2626] mt-1">{errors.guestCount}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="event-notes"
+                    className="block text-sm font-medium text-[#1E1B4B] mb-1.5"
+                  >
+                    Theme Preferences or Special Requests (Optional)
+                  </label>
+                  <textarea
+                    id="event-notes"
+                    rows={3}
+                    placeholder="Share color palettes, floral preferences, dietary notes, or acoustic needs..."
+                    value={draft.notes}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
+                    className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                  />
+                </div>
+              </div>
+            )}
+
+            {step === 3 && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="font-serif text-2xl font-bold text-[#1E1B4B]">
+                    Step 3: Customer Contact Details
+                  </h2>
+                  <p className="text-sm text-[#64748B] mt-1">
+                    We will send your itemized proposal and booking receipt here.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="customer-name"
+                    className="block text-sm font-medium text-[#1E1B4B] mb-1.5"
+                  >
+                    Full Name *
+                  </label>
+                  <input
+                    id="customer-name"
+                    type="text"
+                    placeholder="e.g. Ananya Krishnan"
+                    value={draft.customerName}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, customerName: e.target.value }))}
+                    className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                  />
+                  {errors.customerName && (
+                    <p className="text-xs text-[#DC2626] mt-1">{errors.customerName}</p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div>
+                    <label
+                      htmlFor="customer-email"
+                      className="block text-sm font-medium text-[#1E1B4B] mb-1.5"
+                    >
+                      Email Address *
+                    </label>
+                    <input
+                      id="customer-email"
+                      type="email"
+                      placeholder="ananya@example.com"
+                      value={draft.customerEmail}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, customerEmail: e.target.value }))
+                      }
+                      className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                    />
+                    {errors.customerEmail && (
+                      <p className="text-xs text-[#DC2626] mt-1">{errors.customerEmail}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="customer-phone"
+                      className="block text-sm font-medium text-[#1E1B4B] mb-1.5"
+                    >
+                      Mobile / WhatsApp Number *
+                    </label>
+                    <input
+                      id="customer-phone"
+                      type="tel"
+                      placeholder="+91 98401 22334"
+                      value={draft.customerPhone}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, customerPhone: e.target.value }))
+                      }
+                      className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                    />
+                    {errors.customerPhone && (
+                      <p className="text-xs text-[#DC2626] mt-1">{errors.customerPhone}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {step === 4 && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="font-serif text-2xl font-bold text-[#1E1B4B]">
+                    Step 4: Review Summary &amp; 30% Advance
+                  </h2>
+                  <p className="text-sm text-[#64748B] mt-1">
+                    Confirm your event details and lock in your date with a 30% booking advance.
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-[#FAF8F5] p-5 space-y-3 text-sm border border-[#1E1B4B]/8">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#64748B]">Service</span>
+                    <span className="font-semibold text-[#1E1B4B]">{activeService.title}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#64748B]">Selected Plan</span>
+                    <span className="font-semibold text-[#4C1D95]">
+                      {activePlan.name} ({formatINR(activePlan.price)} {activePlan.unitLabel})
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#64748B] inline-flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5" aria-hidden="true" /> Event Date
+                    </span>
+                    <span className="font-medium text-[#1E1B4B]">
+                      {formatDisplayDate(draft.eventDate)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#64748B] inline-flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5" aria-hidden="true" /> Venue &amp; City
+                    </span>
+                    <span className="font-medium text-[#1E1B4B]">
+                      {draft.venue}, {draft.city}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#64748B] inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5" aria-hidden="true" />{' '}
+                      {activeService.isPerPerson ? 'Travelers' : 'Expected Guests'}
+                    </span>
+                    <span className="font-medium text-[#1E1B4B] tabular-nums">
+                      {draft.guestCount}
+                    </span>
+                  </div>
+                  <div className="pt-3 border-t border-[#1E1B4B]/10 flex items-center justify-between">
+                    <span className="text-[#64748B]">Client</span>
+                    <span className="font-medium text-[#1E1B4B]">
+                      {draft.customerName} · {draft.customerPhone}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#1E1B4B] text-white p-6 space-y-3">
+                  <div className="flex justify-between text-sm text-white/80">
+                    <span>
+                      Total Package Value
+                      {activeService.isPerPerson ? ` (${draft.guestCount} travelers)` : ''}
+                    </span>
+                    <span className="tabular-nums font-medium">{formatINR(totals.subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm text-white/80">
+                    <span>Remaining 70% Balance (Due 7 days prior)</span>
+                    <span className="tabular-nums">{formatINR(totals.balanceAmount)}</span>
+                  </div>
+                  <div className="pt-3 border-t border-white/15 flex justify-between items-baseline">
+                    <span className="font-semibold text-base text-[#F5B841]">
+                      30% Advance Payable Now
+                    </span>
+                    <span className="font-serif text-3xl font-bold text-[#F5B841] tabular-nums">
+                      {formatINR(totals.advanceAmount)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Navigation Buttons */}
+            <div className="mt-8 pt-6 border-t border-[#1E1B4B]/8 flex items-center justify-between gap-4">
+              {step > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrors({});
+                    setStep((s) => s - 1);
+                  }}
+                  className="px-5 py-3 rounded-xl text-sm font-semibold text-[#1E1B4B] border border-[#1E1B4B]/15 hover:bg-[#FAF8F5] inline-flex items-center gap-2 transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                  Previous Step
+                </button>
+              ) : (
+                <div />
+              )}
+
+              {step < 4 ? (
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="btn-gold px-7 py-3 rounded-xl text-sm font-semibold inline-flex items-center gap-2"
+                >
+                  Continue
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSubmitBooking}
+                  className="btn-gold px-7 py-3.5 rounded-xl text-sm font-semibold inline-flex items-center gap-2"
+                >
+                  Confirm &amp; Pay 30% Advance ({formatINR(totals.advanceAmount)})
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Sticky Live Cost Sidebar */}
+          <aside className="lg:col-span-4 bg-white rounded-3xl p-6 luxury-shadow border border-[#1E1B4B]/8 space-y-5 lg:sticky lg:top-24">
+            <div className="pb-4 border-b border-[#1E1B4B]/8">
+              <p className="text-xs font-semibold text-[#4C1D95]">Booking Summary</p>
+              <h3 className="font-serif text-xl font-bold text-[#1E1B4B] mt-1">
+                {activeService.title}
+              </h3>
+              <p className="text-sm text-[#64748B] mt-0.5">
+                {activePlan.name} Plan{activePlan.subtitle ? ` · ${activePlan.subtitle}` : ''}
+              </p>
+            </div>
+
+            <div className="space-y-2.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-[#64748B]">Base Rate</span>
+                <span className="font-medium text-[#1E1B4B] tabular-nums">
+                  {formatINR(activePlan.price)}
+                </span>
+              </div>
+              {activeService.isPerPerson && (
+                <div className="flex justify-between">
+                  <span className="text-[#64748B]">Travelers</span>
+                  <span className="font-medium text-[#1E1B4B] tabular-nums">
+                    × {Math.max(1, draft.guestCount)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between pt-2.5 border-t border-[#1E1B4B]/8">
+                <span className="font-semibold text-[#1E1B4B]">Total Estimate</span>
+                <span className="font-bold text-[#1E1B4B] tabular-nums">
+                  {formatINR(totals.subtotal)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[#4C1D95] font-semibold">
+                <span>30% Advance Today</span>
+                <span className="tabular-nums">{formatINR(totals.advanceAmount)}</span>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#FAF8F5] p-4 flex items-start gap-2.5 text-xs text-[#64748B] leading-relaxed">
+              <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Free date rescheduling up to 14 days before your event. Dedicated MM EventNest
+                coordinator assigned immediately.
+              </span>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
+}

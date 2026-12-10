@@ -1,0 +1,217 @@
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  CalendarCheck2,
+  LayoutDashboard,
+  Menu,
+  Music,
+  QrCode,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import type {
+  AdminTab,
+  Booking,
+  BookingStatus,
+  ConcertEvent,
+  ScanLogEntry,
+  SeatZone,
+  ServiceId,
+  ServiceItem,
+  ServicePlan,
+  TicketOrder,
+} from '../../types';
+import type { ScanVerificationResult } from '../../utils/bookingLogic';
+import { BrandLogo } from '../../components/BrandLogo';
+import { AdminOverview } from './AdminOverview';
+import { AdminBookings } from './AdminBookings';
+import { AdminServices } from './AdminServices';
+import { AdminConcerts } from './AdminConcerts';
+import { AdminQRScanner } from './AdminQRScanner';
+
+interface AdminPortalProps {
+  bookings: Booking[];
+  services: ServiceItem[];
+  concerts: ConcertEvent[];
+  tickets: TicketOrder[];
+  scanLogs: ScanLogEntry[];
+  onUpdateBookingStatus: (bookingId: string, status: BookingStatus) => void;
+  onUpdateServicePlan: (serviceId: ServiceId, plan: ServicePlan) => void;
+  onUpdateConcertPrices: (concertId: string, tierPrices: Record<SeatZone, number>) => void;
+  onAddConcert: (concert: ConcertEvent) => void;
+  onVerifyTicket: (code: string) => ScanVerificationResult;
+  onExitAdmin: () => void;
+}
+
+const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
+  { id: 'bookings', label: 'Bookings Management', icon: CalendarCheck2 },
+  { id: 'services', label: 'Services & Plans', icon: Sparkles },
+  { id: 'concerts', label: 'Concerts & Tickets', icon: Music },
+  { id: 'scanner', label: 'QR Gate Scanner', icon: QrCode },
+];
+
+export function AdminPortal({
+  bookings,
+  services,
+  concerts,
+  tickets,
+  scanLogs,
+  onUpdateBookingStatus,
+  onUpdateServicePlan,
+  onUpdateConcertPrices,
+  onAddConcert,
+  onVerifyTicket,
+  onExitAdmin,
+}: AdminPortalProps) {
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const currentTabMeta = ADMIN_TABS.find((t) => t.id === activeTab) || ADMIN_TABS[0];
+
+  const renderSidebarNav = () => (
+    <div className="flex flex-col h-full justify-between p-5">
+      <div className="space-y-8">
+        <div className="flex items-center justify-between">
+          <BrandLogo variant="light" size="sm" />
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close admin sidebar"
+            className="lg:hidden p-1.5 rounded-lg text-white/75 hover:bg-white/10"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <nav aria-label="Admin navigation" className="space-y-1.5">
+          {ADMIN_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setSidebarOpen(false);
+                }}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-colors text-left ${
+                  active
+                    ? 'bg-[#F5B841] text-[#1E1B4B] font-semibold shadow-sm'
+                    : 'text-white/80 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="pt-6 border-t border-white/10">
+        <button
+          type="button"
+          onClick={onExitAdmin}
+          className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold text-white bg-white/10 hover:bg-white/18 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4 text-[#F5B841]" aria-hidden="true" />
+          Return to Customer Site
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:block w-64 bg-[#1E1B4B] text-white shrink-0 sticky top-0 h-screen">
+        {renderSidebarNav()}
+      </aside>
+
+      {/* Mobile Sidebar Drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="w-72 bg-[#1E1B4B] text-white h-full shadow-2xl">
+            {renderSidebarNav()}
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss sidebar overlay"
+            onClick={() => setSidebarOpen(false)}
+            className="flex-1 bg-black/50"
+          />
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-30 bg-white/92 backdrop-blur-md border-b border-[#1E1B4B]/10 px-4 sm:px-8 h-[72px] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open admin menu"
+              className="lg:hidden p-2 rounded-xl text-[#1E1B4B] hover:bg-[#FAF8F5]"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <p className="text-xs text-[#64748B]">MM EventNest Admin Console</p>
+              <h1 className="font-serif text-xl sm:text-2xl font-bold text-[#1E1B4B] truncate">
+                {currentTabMeta.label}
+              </h1>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onExitAdmin}
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-[#1E1B4B] border border-[#1E1B4B]/15 hover:bg-[#FAF8F5] whitespace-nowrap shrink-0"
+          >
+            Customer Storefront
+          </button>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
+          {activeTab === 'overview' && (
+            <AdminOverview
+              bookings={bookings}
+              tickets={tickets}
+              concerts={concerts}
+              services={services}
+              onGoToBookings={() => setActiveTab('bookings')}
+            />
+          )}
+          {activeTab === 'bookings' && (
+            <AdminBookings
+              bookings={bookings}
+              onUpdateStatus={onUpdateBookingStatus}
+            />
+          )}
+          {activeTab === 'services' && (
+            <AdminServices
+              services={services}
+              onUpdatePlan={onUpdateServicePlan}
+            />
+          )}
+          {activeTab === 'concerts' && (
+            <AdminConcerts
+              concerts={concerts}
+              onUpdateConcertPrices={onUpdateConcertPrices}
+              onAddConcert={onAddConcert}
+            />
+          )}
+          {activeTab === 'scanner' && (
+            <AdminQRScanner
+              tickets={tickets}
+              scanLogs={scanLogs}
+              onVerifyTicket={onVerifyTicket}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

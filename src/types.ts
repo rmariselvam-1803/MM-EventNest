@@ -1,0 +1,173 @@
+export type ServiceId =
+  | 'wedding'
+  | 'travel'
+  | 'concert'
+  | 'party'
+  | 'photography';
+
+export type SeatZone = 'vip' | 'gold' | 'regular';
+
+export type BookingStatus = 'confirmed' | 'pending' | 'cancelled';
+
+export type AdminTab =
+  | 'overview'
+  | 'bookings'
+  | 'services'
+  | 'concerts'
+  | 'scanner';
+
+export type RoutePage =
+  | 'home'
+  | 'services'
+  | 'service-detail'
+  | 'book'
+  | 'concerts'
+  | 'concert-seats'
+  | 'checkout'
+  | 'my-tickets'
+  | 'my-bookings'
+  | 'auth'
+  | 'about'
+  | 'contact'
+  | 'admin';
+
+export interface ServicePlan {
+  id: string;
+  name: string;
+  subtitle?: string;
+  price: number;
+  unitLabel: string;
+  isPopular?: boolean;
+  description: string;
+  features: string[];
+}
+
+export interface AudienceTicketTier {
+  zone: SeatZone;
+  name: string;
+  price: number;
+  perks: string[];
+}
+
+export interface ServiceItem {
+  id: ServiceId;
+  title: string;
+  shortTitle: string;
+  category: string;
+  tagline: string;
+  description: string;
+  longDescription: string;
+  image: string;
+  iconName: 'Heart' | 'Compass' | 'Music' | 'Sparkles' | 'Camera';
+  isPerPerson?: boolean;
+  startingPrice: number;
+  plans: ServicePlan[];
+  audienceTiers?: AudienceTicketTier[];
+}
+
+export interface Seat {
+  id: string;
+  row: string;
+  number: number;
+  zone: SeatZone;
+  price: number;
+  status: 'available' | 'booked';
+}
+
+export interface ConcertEvent {
+  id: string;
+  title: string;
+  artist: string;
+  genre: string;
+  date: string;
+  time: string;
+  venue: string;
+  city: string;
+  image: string;
+  description: string;
+  isFeatured?: boolean;
+  tierPrices: Record<SeatZone, number>;
+  seats: Seat[];
+}
+
+export interface Booking {
+  id: string;
+  serviceId: ServiceId;
+  serviceTitle: string;
+  planId: string;
+  planName: string;
+  eventDate: string;
+  city: string;
+  venue: string;
+  guestCount: number;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  notes?: string;
+  totalAmount: number;
+  advanceAmount: number;
+  status: BookingStatus;
+  createdAt: string;
+}
+
+export interface TicketOrder {
+  id: string;
+  ticketCode: string;
+  concertId: string;
+  concertTitle: string;
+  artist: string;
+  concertDate: string;
+  concertTime: string;
+  venue: string;
+  city: string;
+  image: string;
+  seatIds: string[];
+  zones: SeatZone[];
+  holderName: string;
+  holderEmail: string;
+  paymentMethod: 'upi' | 'card';
+  totalPaid: number;
+  purchasedAt: string;
+  scanned: boolean;
+  scannedAt?: string;
+}
+
+export interface ScanLogEntry {
+  id: string;
+  ticketCode: string;
+  status: 'allowed' | 'already_used' | 'not_found';
+  holderName?: string;
+  concertTitle?: string;
+  seats?: string;
+  timestamp: string;
+}
+
+export interface ToastMessage {
+  id: string;
+  type: 'success' | 'warning' | 'error' | 'info';
+  title: string;
+  description?: string;
+}
+
+export interface BookingDraft {
+  serviceId: ServiceId;
+  planId: string;
+  eventDate: string;
+  city: string;
+  venue: string;
+  guestCount: number;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  notes: string;
+}
+
+export interface PaymentInput {
+  upiId: string;
+  cardName: string;
+  cardNumber: string;
+  cardExpiry: string;
+  cardCvv: string;
+  holderName: string;
+  holderEmail: string;
+}
