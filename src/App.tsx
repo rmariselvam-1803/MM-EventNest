@@ -8,6 +8,7 @@ import type {
   Booking,
   BookingStatus,
   ConcertEvent,
+  ContactInquiry,
   RoutePage,
   ScanLogEntry,
   SeatZone,
@@ -17,19 +18,20 @@ import type {
   TicketOrder,
   ToastMessage,
 } from './types';
-import {
-  INITIAL_BOOKINGS,
-  INITIAL_CONCERTS,
-  INITIAL_SERVICES,
-  INITIAL_TICKETS,
-} from './data/mockData';
+import { INITIAL_SERVICES } from './data/mockData';
 import type { ScanVerificationResult } from './utils/bookingLogic';
 import {
   AdminUnauthorizedError,
   BackendUnavailableError,
   cancelCustomerBooking,
   createAdminConcert,
+  createAdminServicePlan,
+  createContactInquiry,
   createCustomerBooking,
+  deleteAdminBooking,
+  deleteAdminConcert,
+  deleteAdminInquiry,
+  deleteAdminServicePlan,
   fetchAdminDashboard,
   fetchAdminSession,
   fetchStorefront,
@@ -37,7 +39,9 @@ import {
   logoutAdmin,
   purchaseConcertTickets,
   updateAdminBookingStatus,
+  updateAdminConcert,
   updateAdminConcertPrices,
+  updateAdminInquiryStatus,
   updateAdminServicePlan,
   verifyAdminTicket,
 } from './utils/adminApi';
@@ -63,7 +67,7 @@ import { MyTicketsPage } from './pages/MyTicketsPage';
 import { MyBookingsPage } from './pages/MyBookingsPage';
 import { AuthPage } from './pages/AuthPage';
 import { AboutPage } from './pages/AboutPage';
-import { ContactPage } from './pages/ContactPage';
+import { ContactPage, type ContactInquiryPayload } from './pages/ContactPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 
 const AdminPortal = lazy(() =>
@@ -83,9 +87,10 @@ export default function App() {
   const [isTransitioning, setIsTransitioning] = useState(false);
 
   const [services, setServices] = useState<ServiceItem[]>(INITIAL_SERVICES);
-  const [concerts, setConcerts] = useState<ConcertEvent[]>(INITIAL_CONCERTS);
-  const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
-  const [tickets, setTickets] = useState<TicketOrder[]>(INITIAL_TICKETS);
+  const [concerts, setConcerts] = useState<ConcertEvent[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [tickets, setTickets] = useState<TicketOrder[]>([]);
+  const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
   const [scanLogs, setScanLogs] = useState<ScanLogEntry[]>([]);
   const [userName, setUserName] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -102,7 +107,7 @@ export default function App() {
     serviceId: 'wedding',
     planId: 'wed-premium',
   });
-  const [selectedConcertId, setSelectedConcertId] = useState<string>(INITIAL_CONCERTS[0].id);
+  const [selectedConcertId, setSelectedConcertId] = useState<string>('');
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
   const [officeLocation, setOfficeLocation] = useState<OfficeLocation>(DEFAULT_OFFICE_LOCATION);
   const [locationStatus, setLocationStatus] = useState<'idle' | 'locating' | 'live' | 'error'>('idle');
@@ -189,6 +194,7 @@ export default function App() {
       setConcerts(data.concerts);
       setBookings(data.bookings);
       setTickets(data.tickets);
+      setInquiries(data.inquiries ?? []);
       setScanLogs(data.scanLogs);
       setAdminDashboardLoaded(true);
       return true;
@@ -248,31 +254,29 @@ export default function App() {
     [loadProtectedAdminDashboard, syncHistoryUrl]
   );
 
+  const refreshStorefront = useCallback(async () => {
+    try {
+      const data = await fetchStorefront();
+      if (
+        Array.isArray(data.services) &&
+        Array.isArray(data.concerts) &&
+        Array.isArray(data.bookings) &&
+        Array.isArray(data.tickets)
+      ) {
+        setServices(data.services);
+        setConcerts(data.concerts);
+        setBookings(data.bookings);
+        setTickets(data.tickets);
+      }
+    } catch {
+      // Fallback smoothly if offline or static hosting
+    }
+  }, []);
+
   // Sync storefront state from backend on initial mount
   useEffect(() => {
-    let cancelled = false;
-    fetchStorefront()
-      .then((data) => {
-        if (cancelled) return;
-        if (
-          Array.isArray(data.services) &&
-          Array.isArray(data.concerts) &&
-          Array.isArray(data.bookings) &&
-          Array.isArray(data.tickets)
-        ) {
-          setServices(data.services);
-          setConcerts(data.concerts);
-          setBookings(data.bookings);
-          setTickets(data.tickets);
-        }
-      })
-      .catch(() => {
-        // Fallback smoothly to initial state if offline or static hosting
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void refreshStorefront();
+  }, [refreshStorefront]);
 
   // Verify admin session whenever visiting /admin or /admin/login
   useEffect(() => {
@@ -314,6 +318,9 @@ export default function App() {
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
       syncHistoryUrl(resolvedPage, false);
+      if (resolvedPage !== 'admin' && resolvedPage !== 'admin-login') {
+        void refreshStorefront();
+      }
 
       if (withSkeleton) {
         setIsTransitioning(true);
@@ -323,7 +330,7 @@ export default function App() {
         setCurrentPage(resolvedPage);
       }
     },
-    [adminAuth.authenticated, syncHistoryUrl]
+    [adminAuth.authenticated, refreshStorefront, syncHistoryUrl]
   );
 
   useEffect(() => {
@@ -409,6 +416,16 @@ export default function App() {
     }
   };
 
+  const handleDeleteBooking = async (bookingId: string) => {
+    try {
+      await deleteAdminBooking(bookingId);
+      setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+      addToast('info', 'Booking Deleted', `Reservation ${bookingId} removed.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Booking');
+    }
+  };
+
   const handleSelectConcert = (concertId: string) => {
     setSelectedConcertId(concertId);
     setSelectedSeatIds([]);
@@ -469,6 +486,25 @@ export default function App() {
     }
   };
 
+  const handleAddServicePlan = async (
+    serviceId: ServiceId,
+    plan: {
+      name: string;
+      subtitle?: string;
+      price: number;
+      description: string;
+      isPopular?: boolean;
+    }
+  ) => {
+    try {
+      const { service } = await createAdminServicePlan(serviceId, plan);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('success', 'Service Plan Added', `${plan.name} plan is now live.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add Service Plan');
+    }
+  };
+
   const handleUpdateServicePlan = async (serviceId: ServiceId, updatedPlan: ServicePlan) => {
     try {
       const { service } = await updateAdminServicePlan(serviceId, updatedPlan);
@@ -476,6 +512,16 @@ export default function App() {
       addToast('success', 'Service Plan Updated', `${updatedPlan.name} plan changes are live.`);
     } catch (err) {
       handleAdminApiError(err, 'Unable to Update Service Plan');
+    }
+  };
+
+  const handleDeleteServicePlan = async (serviceId: ServiceId, planId: string) => {
+    try {
+      const { service } = await deleteAdminServicePlan(serviceId, planId);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('info', 'Service Plan Deleted', 'Plan removed from storefront.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Service Plan');
     }
   };
 
@@ -492,6 +538,35 @@ export default function App() {
     }
   };
 
+  const handleUpdateConcert = async (
+    concertId: string,
+    updates: {
+      title: string;
+      artist: string;
+      date: string;
+      city: string;
+      venue: string;
+    }
+  ) => {
+    try {
+      const { concert } = await updateAdminConcert(concertId, updates);
+      setConcerts((prev) => prev.map((c) => (c.id === concertId ? concert : c)));
+      addToast('success', 'Concert Updated', `${concert.title} changes are live.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Concert');
+    }
+  };
+
+  const handleDeleteConcert = async (concertId: string) => {
+    try {
+      await deleteAdminConcert(concertId);
+      setConcerts((prev) => prev.filter((c) => c.id !== concertId));
+      addToast('info', 'Concert Deleted', 'Concert removed from storefront.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Concert');
+    }
+  };
+
   const handleAddConcert = async (concert: ConcertEvent) => {
     try {
       const { concert: created } = await createAdminConcert({
@@ -505,6 +580,40 @@ export default function App() {
       addToast('success', 'Concert Published', `${created.title} is now open for seat booking.`);
     } catch (err) {
       handleAdminApiError(err, 'Unable to Publish Concert');
+    }
+  };
+
+  const handleSendContactInquiry = async (payload: ContactInquiryPayload) => {
+    try {
+      const { inquiry } = await createContactInquiry(payload);
+      setInquiries((prev) => [inquiry, ...prev]);
+    } catch {
+      // Static fallback still confirms receipt to user
+    }
+    addToast(
+      'success',
+      'Concierge Inquiry Received',
+      `Thank you ${payload.name} — our ${payload.topic} director will contact you shortly.`
+    );
+  };
+
+  const handleUpdateInquiryStatus = async (id: string, status: 'new' | 'resolved') => {
+    try {
+      const { inquiry } = await updateAdminInquiryStatus(id, status);
+      setInquiries((prev) => prev.map((i) => (i.id === id ? inquiry : i)));
+      addToast('success', 'Inquiry Updated', `Marked as ${status}.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Inquiry');
+    }
+  };
+
+  const handleDeleteInquiry = async (id: string) => {
+    try {
+      await deleteAdminInquiry(id);
+      setInquiries((prev) => prev.filter((i) => i.id !== id));
+      addToast('info', 'Inquiry Deleted', `Inquiry ${id} removed.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Inquiry');
     }
   };
 
@@ -603,13 +712,21 @@ export default function App() {
             services={services}
             concerts={concerts}
             tickets={tickets}
+            inquiries={inquiries}
             scanLogs={scanLogs}
             adminUsername={adminAuth.username}
             onUpdateBookingStatus={handleUpdateBookingStatus}
+            onDeleteBooking={handleDeleteBooking}
+            onAddServicePlan={handleAddServicePlan}
             onUpdateServicePlan={handleUpdateServicePlan}
+            onDeleteServicePlan={handleDeleteServicePlan}
             onUpdateConcertPrices={handleUpdateConcertPrices}
+            onUpdateConcert={handleUpdateConcert}
+            onDeleteConcert={handleDeleteConcert}
             onAddConcert={handleAddConcert}
             onVerifyTicket={handleVerifyTicket}
+            onUpdateInquiryStatus={handleUpdateInquiryStatus}
+            onDeleteInquiry={handleDeleteInquiry}
             onExitAdmin={() => navigateTo('home')}
             onLogout={handleAdminLogout}
           />
@@ -641,6 +758,8 @@ export default function App() {
               <HomePage
                 services={services}
                 concerts={concerts}
+                activeBookingsCount={bookings.filter((b) => b.status !== 'cancelled').length}
+                bookedSeatsCount={tickets.reduce((sum, t) => sum + t.seatIds.length, 0)}
                 onNavigate={(page) => navigateTo(page)}
                 onSelectService={handleSelectService}
                 onSelectConcert={handleSelectConcert}
@@ -682,25 +801,37 @@ export default function App() {
               />
             )}
 
-            {currentPage === 'concert-seats' && (
-              <ConcertSeatSelectionPage
-                concert={activeConcert}
-                selectedSeatIds={selectedSeatIds}
-                onToggleSeat={handleToggleSeat}
-                onClearSeats={() => setSelectedSeatIds([])}
-                onBack={() => navigateTo('concerts')}
-                onProceedToCheckout={() => navigateTo('checkout')}
-              />
-            )}
+            {currentPage === 'concert-seats' &&
+              (activeConcert ? (
+                <ConcertSeatSelectionPage
+                  concert={activeConcert}
+                  selectedSeatIds={selectedSeatIds}
+                  onToggleSeat={handleToggleSeat}
+                  onClearSeats={() => setSelectedSeatIds([])}
+                  onBack={() => navigateTo('concerts')}
+                  onProceedToCheckout={() => navigateTo('checkout')}
+                />
+              ) : (
+                <ConcertsPage
+                  concerts={concerts}
+                  onSelectConcert={handleSelectConcert}
+                />
+              ))}
 
-            {currentPage === 'checkout' && (
-              <CheckoutPage
-                concert={activeConcert}
-                selectedSeatIds={selectedSeatIds}
-                onBackToSeats={() => navigateTo('concert-seats')}
-                onCompletePurchase={handleCompleteTicketPurchase}
-              />
-            )}
+            {currentPage === 'checkout' &&
+              (activeConcert ? (
+                <CheckoutPage
+                  concert={activeConcert}
+                  selectedSeatIds={selectedSeatIds}
+                  onBackToSeats={() => navigateTo('concert-seats')}
+                  onCompletePurchase={handleCompleteTicketPurchase}
+                />
+              ) : (
+                <ConcertsPage
+                  concerts={concerts}
+                  onSelectConcert={handleSelectConcert}
+                />
+              ))}
 
             {currentPage === 'my-tickets' && (
               <MyTicketsPage
@@ -742,7 +873,15 @@ export default function App() {
             )}
 
             {currentPage === 'about' && (
-              <AboutPage onNavigate={(page) => navigateTo(page)} />
+              <AboutPage
+                onNavigate={(page) => navigateTo(page)}
+                stats={{
+                  bookingsCount: bookings.length,
+                  seatsCount: tickets.reduce((sum, t) => sum + t.seatIds.length, 0),
+                  concertsCount: concerts.length,
+                  servicesCount: services.length,
+                }}
+              />
             )}
 
             {currentPage === 'contact' && (
@@ -751,13 +890,7 @@ export default function App() {
                 locationStatus={locationStatus}
                 locationError={locationError}
                 onDetectLiveLocation={detectLiveLocation}
-                onSendInquiry={(name, topic) =>
-                  addToast(
-                    'success',
-                    'Concierge Inquiry Received',
-                    `Thank you ${name} — our ${topic} director will contact you shortly.`
-                  )
-                }
+                onSendInquiry={handleSendContactInquiry}
               />
             )}
           </>

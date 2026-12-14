@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Music,
   QrCode,
   Sparkles,
@@ -15,6 +16,7 @@ import type {
   Booking,
   BookingStatus,
   ConcertEvent,
+  ContactInquiry,
   ScanLogEntry,
   SeatZone,
   ServiceId,
@@ -29,19 +31,46 @@ import { AdminBookings } from './AdminBookings';
 import { AdminServices } from './AdminServices';
 import { AdminConcerts } from './AdminConcerts';
 import { AdminQRScanner } from './AdminQRScanner';
+import { AdminInquiries } from './AdminInquiries';
 
 interface AdminPortalProps {
   bookings: Booking[];
   services: ServiceItem[];
   concerts: ConcertEvent[];
   tickets: TicketOrder[];
+  inquiries?: ContactInquiry[];
   scanLogs: ScanLogEntry[];
   adminUsername?: string;
   onUpdateBookingStatus: (bookingId: string, status: BookingStatus) => void;
+  onDeleteBooking?: (bookingId: string) => void;
+  onAddServicePlan?: (
+    serviceId: ServiceId,
+    plan: {
+      name: string;
+      subtitle?: string;
+      price: number;
+      description: string;
+      isPopular?: boolean;
+    }
+  ) => void;
   onUpdateServicePlan: (serviceId: ServiceId, plan: ServicePlan) => void;
+  onDeleteServicePlan?: (serviceId: ServiceId, planId: string) => void;
   onUpdateConcertPrices: (concertId: string, tierPrices: Record<SeatZone, number>) => void;
+  onUpdateConcert?: (
+    concertId: string,
+    updates: {
+      title: string;
+      artist: string;
+      date: string;
+      city: string;
+      venue: string;
+    }
+  ) => void;
+  onDeleteConcert?: (concertId: string) => void;
   onAddConcert: (concert: ConcertEvent) => void;
   onVerifyTicket: (code: string) => Promise<ScanVerificationResult> | ScanVerificationResult;
+  onUpdateInquiryStatus?: (id: string, status: 'new' | 'resolved') => void;
+  onDeleteInquiry?: (id: string) => void;
   onExitAdmin: () => void;
   onLogout: () => void;
 }
@@ -52,6 +81,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[
   { id: 'services', label: 'Services & Plans', icon: Sparkles },
   { id: 'concerts', label: 'Concerts & Tickets', icon: Music },
   { id: 'scanner', label: 'QR Gate Scanner', icon: QrCode },
+  { id: 'inquiries', label: 'Contact Inquiries', icon: MessageSquare },
 ];
 
 export function AdminPortal({
@@ -59,13 +89,21 @@ export function AdminPortal({
   services,
   concerts,
   tickets,
+  inquiries = [],
   scanLogs,
   adminUsername,
   onUpdateBookingStatus,
+  onDeleteBooking = () => {},
+  onAddServicePlan = () => {},
   onUpdateServicePlan,
+  onDeleteServicePlan = () => {},
   onUpdateConcertPrices,
+  onUpdateConcert = () => {},
+  onDeleteConcert = () => {},
   onAddConcert,
   onVerifyTicket,
+  onUpdateInquiryStatus = () => {},
+  onDeleteInquiry = () => {},
   onExitAdmin,
   onLogout,
 }: AdminPortalProps) {
@@ -216,18 +254,23 @@ export function AdminPortal({
             <AdminBookings
               bookings={bookings}
               onUpdateStatus={onUpdateBookingStatus}
+              onDeleteBooking={onDeleteBooking}
             />
           )}
           {activeTab === 'services' && (
             <AdminServices
               services={services}
+              onAddPlan={onAddServicePlan}
               onUpdatePlan={onUpdateServicePlan}
+              onDeletePlan={onDeleteServicePlan}
             />
           )}
           {activeTab === 'concerts' && (
             <AdminConcerts
               concerts={concerts}
               onUpdateConcertPrices={onUpdateConcertPrices}
+              onUpdateConcert={onUpdateConcert}
+              onDeleteConcert={onDeleteConcert}
               onAddConcert={onAddConcert}
             />
           )}
@@ -236,6 +279,13 @@ export function AdminPortal({
               tickets={tickets}
               scanLogs={scanLogs}
               onVerifyTicket={onVerifyTicket}
+            />
+          )}
+          {activeTab === 'inquiries' && (
+            <AdminInquiries
+              inquiries={inquiries}
+              onUpdateStatus={onUpdateInquiryStatus}
+              onDeleteInquiry={onDeleteInquiry}
             />
           )}
         </main>

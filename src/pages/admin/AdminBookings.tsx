@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { Check, Search, X } from 'lucide-react';
+import { Check, Search, Trash2, X } from 'lucide-react';
 import type { Booking, BookingStatus } from '../../types';
 import { formatDisplayDate, formatINR } from '../../utils/format';
 
 interface AdminBookingsProps {
   bookings: Booking[];
   onUpdateStatus: (bookingId: string, status: BookingStatus) => void;
+  onDeleteBooking: (bookingId: string) => void;
 }
 
-export function AdminBookings({ bookings, onUpdateStatus }: AdminBookingsProps) {
+export function AdminBookings({ bookings, onUpdateStatus, onDeleteBooking }: AdminBookingsProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | BookingStatus>('all');
 
@@ -83,7 +84,9 @@ export function AdminBookings({ bookings, onUpdateStatus }: AdminBookingsProps) 
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-sm text-[#64748B]">
-                    No bookings match your current filter.
+                    {bookings.length === 0
+                      ? 'No event bookings yet. Bookings placed on the website will appear here.'
+                      : 'No bookings match your current filter.'}
                   </td>
                 </tr>
               ) : (
@@ -142,10 +145,19 @@ export function AdminBookings({ bookings, onUpdateStatus }: AdminBookingsProps) 
                           disabled={b.status === 'cancelled'}
                           onClick={() => onUpdateStatus(b.id, 'cancelled')}
                           aria-label={`Cancel booking ${b.id}`}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#DC2626]/10 text-[#DC2626] hover:bg-[#DC2626] hover:text-white disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F59E0B]/12 text-[#B45309] hover:bg-[#F59E0B] hover:text-white disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
                         >
                           <X className="w-3.5 h-3.5" aria-hidden="true" />
                           Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteBooking(b.id)}
+                          aria-label={`Delete booking ${b.id}`}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#DC2626]/10 text-[#DC2626] hover:bg-[#DC2626] hover:text-white inline-flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Delete
                         </button>
                       </div>
                     </td>

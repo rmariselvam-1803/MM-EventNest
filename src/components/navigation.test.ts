@@ -8,7 +8,7 @@ import { FloatingWhatsApp } from './FloatingWhatsApp.tsx';
 import { ContactPage } from '../pages/ContactPage.tsx';
 import { AdminLoginPage } from '../pages/admin/AdminLoginPage.tsx';
 import { AdminPortal } from '../pages/admin/AdminPortal.tsx';
-import { INITIAL_BOOKINGS, INITIAL_CONCERTS, INITIAL_SERVICES, INITIAL_TICKETS } from '../data/mockData.ts';
+import { INITIAL_SERVICES } from '../data/mockData.ts';
 import { getPageFromPathname, getPathForPage, isAdminRoutePath } from '../utils/routing.ts';
 
 test('Navbar renders Home first, keeps customer nav order, and has zero Admin buttons', () => {
@@ -97,13 +97,14 @@ test('AdminLoginPage renders Username, Password, and Login button without leaked
   assert.equal(html.includes('EventNest@2026!'), false);
 });
 
-test('AdminPortal renders admin tabs and secure Logout option', () => {
+test('AdminPortal renders admin tabs, empty real-data states, and secure Logout option', () => {
   const html = renderToStaticMarkup(
     createElement(AdminPortal, {
-      bookings: INITIAL_BOOKINGS,
+      bookings: [],
       services: INITIAL_SERVICES,
-      concerts: INITIAL_CONCERTS,
-      tickets: INITIAL_TICKETS,
+      concerts: [],
+      tickets: [],
+      inquiries: [],
       scanLogs: [],
       adminUsername: 'admin',
       onUpdateBookingStatus: () => {},
@@ -121,6 +122,8 @@ test('AdminPortal renders admin tabs and secure Logout option', () => {
   assert.ok(html.includes('Services &amp; Plans'));
   assert.ok(html.includes('Concerts &amp; Tickets'));
   assert.ok(html.includes('QR Gate Scanner'));
+  assert.ok(html.includes('Contact Inquiries'));
+  assert.ok(html.includes('No Revenue Recorded Yet'));
   assert.ok(html.includes('Logout'));
 });
 

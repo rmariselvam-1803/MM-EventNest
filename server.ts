@@ -90,6 +90,15 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.status(201).json({ order: result.order, concert: result.concert });
   });
 
+  app.post('/api/inquiries', (req, res) => {
+    const result = store.addInquiry(req.body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ inquiry: result.inquiry });
+  });
+
   // Admin Authentication Endpoints
   app.get('/api/admin/session', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -182,6 +191,35 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     }
   );
 
+  app.delete(
+    '/api/admin/bookings/:id',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const deleted = store.deleteBooking(req.params.id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Booking not found.' });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.id });
+    }
+  );
+
+  app.post(
+    '/api/admin/services/:serviceId/plans',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const serviceId = req.params.serviceId as ServiceId;
+      const updated = store.addServicePlan(serviceId, req.body);
+      if (!updated) {
+        res.status(400).json({ error: 'Unable to add service plan.' });
+        return;
+      }
+      res.status(201).json({ service: updated });
+    }
+  );
+
   app.patch(
     '/api/admin/services/:serviceId/plans/:planId',
     auth.requireAdminAuth,
@@ -190,6 +228,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
       const serviceId = req.params.serviceId as ServiceId;
       const planId = req.params.planId;
       const updated = store.updateServicePlan(serviceId, planId, {
+        name: req.body?.name,
+        subtitle: req.body?.subtitle,
         price: req.body?.price,
         description: req.body?.description,
         isPopular: req.body?.isPopular,
@@ -199,6 +239,50 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
         return;
       }
       res.json({ service: updated });
+    }
+  );
+
+  app.delete(
+    '/api/admin/services/:serviceId/plans/:planId',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const serviceId = req.params.serviceId as ServiceId;
+      const planId = req.params.planId;
+      const updated = store.deleteServicePlan(serviceId, planId);
+      if (!updated) {
+        res.status(404).json({ error: 'Service or plan not found.' });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+
+  app.patch(
+    '/api/admin/concerts/:concertId',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const updated = store.updateConcert(req.params.concertId, req.body);
+      if (!updated) {
+        res.status(404).json({ error: 'Concert not found.' });
+        return;
+      }
+      res.json({ concert: updated });
+    }
+  );
+
+  app.delete(
+    '/api/admin/concerts/:concertId',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const deleted = store.deleteConcert(req.params.concertId);
+      if (!deleted) {
+        res.status(404).json({ error: 'Concert not found.' });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.concertId });
     }
   );
 
@@ -243,6 +327,39 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
       const code = typeof req.body?.code === 'string' ? req.body.code : '';
       const outcome = store.verifyAndScanTicket(code);
       res.json(outcome);
+    }
+  );
+
+  app.patch(
+    '/api/admin/inquiries/:id/status',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const status = req.body?.status;
+      if (status !== 'new' && status !== 'resolved') {
+        res.status(400).json({ error: 'Invalid inquiry status.' });
+        return;
+      }
+      const updated = store.updateInquiryStatus(req.params.id, status);
+      if (!updated) {
+        res.status(404).json({ error: 'Inquiry not found.' });
+        return;
+      }
+      res.json({ inquiry: updated });
+    }
+  );
+
+  app.delete(
+    '/api/admin/inquiries/:id',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const deleted = store.deleteInquiry(req.params.id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Inquiry not found.' });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.id });
     }
   );
 

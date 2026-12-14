@@ -5,9 +5,18 @@ import { SmartImage } from '../components/SmartImage';
 
 interface AboutPageProps {
   onNavigate: (page: RoutePage) => void;
+  stats?: {
+    bookingsCount: number;
+    seatsCount: number;
+    concertsCount: number;
+    servicesCount: number;
+  };
 }
 
-export function AboutPage({ onNavigate }: AboutPageProps) {
+export function AboutPage({
+  onNavigate,
+  stats = { bookingsCount: 0, seatsCount: 0, concertsCount: 0, servicesCount: 5 },
+}: AboutPageProps) {
   return (
     <div className="bg-[#FAF8F5] min-h-screen pb-20">
       <section className="hero-gradient text-white py-16 sm:py-20">
@@ -70,27 +79,27 @@ export function AboutPage({ onNavigate }: AboutPageProps) {
           {[
             {
               icon: Heart,
-              metric: '640+',
-              title: 'Royal & Heritage Weddings',
-              desc: 'Custom floral architecture across South & West India.',
+              metric: String(stats.bookingsCount),
+              title: 'Event Bookings Recorded',
+              desc: 'Real-time event reservations tracked directly through our platform.',
             },
             {
               icon: Music,
-              metric: '85,000+',
-              title: 'Concert Tickets Issued',
-              desc: 'Seamless interactive seat selection and QR gate entry.',
+              metric: String(stats.seatsCount),
+              title: 'Concert Seats Issued',
+              desc: 'Interactive arena seat selection and instant digital QR gate passes.',
             },
             {
               icon: Compass,
-              metric: '320+',
-              title: 'Curated Group Retreats',
-              desc: 'Ooty, Kodaikanal, Kerala backwaters & Goa coastal escapes.',
+              metric: String(stats.concertsCount),
+              title: 'Live Concerts Active',
+              desc: 'Upcoming music concerts published and synchronized live.',
             },
             {
               icon: Award,
-              metric: '12 Years',
-              title: 'Production Leadership',
-              desc: 'In-house directors, cinematographers, and acoustic engineers.',
+              metric: String(stats.servicesCount),
+              title: 'Signature Service Divisions',
+              desc: 'Weddings, curated travel, concerts, parties, and cinema coverage.',
             },
           ].map((item) => {
             const Icon = item.icon;

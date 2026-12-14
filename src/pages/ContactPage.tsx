@@ -19,8 +19,16 @@ import {
 } from '../utils/contactInfo';
 import { SmartImage } from '../components/SmartImage';
 
+export interface ContactInquiryPayload {
+  name: string;
+  email: string;
+  phone: string;
+  topic: string;
+  message: string;
+}
+
 interface ContactPageProps {
-  onSendInquiry: (name: string, topic: string) => void;
+  onSendInquiry: (inquiry: ContactInquiryPayload) => Promise<void> | void;
   officeLocation?: OfficeLocation;
   locationStatus?: 'idle' | 'locating' | 'live' | 'error';
   locationError?: string;
@@ -73,7 +81,13 @@ export function ContactPage({
     }
     setError('');
     setSubmitted(true);
-    onSendInquiry(name.trim(), topic);
+    void onSendInquiry({
+      name: name.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      topic,
+      message: message.trim(),
+    });
   };
 
   return (

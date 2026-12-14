@@ -608,7 +608,7 @@ var INITIAL_SERVICES = [
     ]
   }
 ];
-function generateConcertSeats(tierPrices, bookedIds) {
+function generateConcertSeats(tierPrices, bookedIds = []) {
   const bookedSet = new Set(bookedIds);
   const rows = [
     { row: "A", zone: "vip" },
@@ -636,308 +636,52 @@ function generateConcertSeats(tierPrices, bookedIds) {
   }
   return seats;
 }
-var DEFAULT_CONCERT_PRICES = {
-  vip: 1500,
-  gold: 800,
-  regular: 499
-};
-var INITIAL_CONCERTS = [
-  {
-    id: "con-starlight-chennai",
-    title: "Starlight Symphony: Live in Arena",
-    artist: "Sid Sriram & The Madras Philharmonic",
-    genre: "Orchestral Indie & Soul",
-    date: "2027-01-24",
-    time: "7:00 PM",
-    venue: "Nehru Indoor Stadium",
-    city: "Chennai",
-    image: IMAGES.concert,
-    description: "An unforgettable 3-hour symphonic concert pairing velvet vocals with a 28-piece live orchestra under bespoke indigo-gold arena lighting.",
-    isFeatured: true,
-    tierPrices: { ...DEFAULT_CONCERT_PRICES },
-    seats: generateConcertSeats(DEFAULT_CONCERT_PRICES, [
-      "A4",
-      "A5",
-      "A6",
-      "B3",
-      "B4",
-      "C2",
-      "C3",
-      "C8",
-      "D5",
-      "D6",
-      "E1",
-      "E2",
-      "F4",
-      "F5",
-      "G7",
-      "H2"
-    ])
-  },
-  {
-    id: "con-royal-strings-bengaluru",
-    title: "Midnight Raga & Electronic Fusion",
-    artist: "Thaikkudam Bridge Collective",
-    genre: "Folk Rock & Classical Fusion",
-    date: "2027-02-14",
-    time: "6:30 PM",
-    venue: "Palace Grounds Courtyard",
-    city: "Bengaluru",
-    image: IMAGES.heroGala,
-    description: "High-voltage guitars meet classical violins and traditional percussion under Bengaluru\u2019s open twilight sky.",
-    tierPrices: { ...DEFAULT_CONCERT_PRICES },
-    seats: generateConcertSeats(DEFAULT_CONCERT_PRICES, [
-      "A1",
-      "A2",
-      "B7",
-      "B8",
-      "C4",
-      "C5",
-      "D2",
-      "E6",
-      "E7",
-      "F1",
-      "G3",
-      "G4"
-    ])
-  },
-  {
-    id: "con-velvet-acoustic-mumbai",
-    title: "Velvet Nights: Unplugged Gala",
-    artist: "Prateek Kuhad & Friends",
-    genre: "Acoustic Indie",
-    date: "2027-03-06",
-    time: "7:30 PM",
-    venue: "Jio World Garden Amphitheatre",
-    city: "Mumbai",
-    image: IMAGES.party,
-    description: "Candlelit amphitheatre acoustics, intimate storytelling, and warm evening breezes along Mumbai\u2019s premier open-air stage.",
-    tierPrices: { ...DEFAULT_CONCERT_PRICES },
-    seats: generateConcertSeats(DEFAULT_CONCERT_PRICES, [
-      "A5",
-      "A6",
-      "B5",
-      "C1",
-      "C9",
-      "D4",
-      "D5",
-      "E8",
-      "F6",
-      "H5",
-      "H6"
-    ])
-  },
-  {
-    id: "con-monsoon-beats-kochi",
-    title: "Backwater Beats Music Festival",
-    artist: "When Chai Met Toast & Agam",
-    genre: "Carnatic Progressive & Indie",
-    date: "2027-03-21",
-    time: "6:00 PM",
-    venue: "Bolgatty Palace Lawns",
-    city: "Kochi",
-    image: IMAGES.travel,
-    description: "Waterfront stage sunset performances blending joyful indie melodies with powerhouse Carnatic rock anthems.",
-    tierPrices: { ...DEFAULT_CONCERT_PRICES },
-    seats: generateConcertSeats(DEFAULT_CONCERT_PRICES, [
-      "A3",
-      "B2",
-      "C6",
-      "C7",
-      "D8",
-      "E3",
-      "F2",
-      "F3",
-      "G8"
-    ])
-  }
-];
-var INITIAL_BOOKINGS = [
-  {
-    id: "MMB-2026-4102",
-    serviceId: "wedding",
-    serviceTitle: "Wedding Event Decoration",
-    planId: "wed-royal",
-    planName: "Royal",
-    eventDate: "2027-02-18",
-    city: "Chennai",
-    venue: "ITC Grand Chola Ballroom",
-    guestCount: 450,
-    customerName: "Divya & Arvind Subramanian",
-    customerEmail: "divya.subramanian@example.com",
-    customerPhone: "+91 98401 77210",
-    notes: "Ivory orchids and warm gold chandelier aisle preferred.",
-    totalAmount: 2e5,
-    advanceAmount: 6e4,
-    status: "confirmed",
-    createdAt: "2026-12-01"
-  },
-  {
-    id: "MMB-2026-4118",
-    serviceId: "travel",
-    serviceTitle: "Travelling Package",
-    planId: "trv-standard",
-    planName: "Standard (Kerala)",
-    eventDate: "2027-01-15",
-    city: "Alleppey & Munnar",
-    venue: "Private Houseboat & Hillside Resort",
-    guestCount: 6,
-    customerName: "Rohan Deshmukh",
-    customerEmail: "rohan.d@example.com",
-    customerPhone: "+91 98204 51092",
-    notes: "Family anniversary trip, vegetarian meals preferred.",
-    totalAmount: 75e3,
-    advanceAmount: 22500,
-    status: "pending",
-    createdAt: "2026-12-05"
-  },
-  {
-    id: "MMB-2026-4125",
-    serviceId: "party",
-    serviceTitle: "Birthday & Corporate Party Planning",
-    planId: "pty-premium",
-    planName: "Premium",
-    eventDate: "2027-01-29",
-    city: "Bengaluru",
-    venue: "The Leela Palace Terrace",
-    guestCount: 120,
-    customerName: "Kavitha Menon",
-    customerEmail: "kavitha@veridian.in",
-    customerPhone: "+91 99002 34811",
-    notes: "Annual leadership awards dinner & DJ soir\xE9e.",
-    totalAmount: 45e3,
-    advanceAmount: 13500,
-    status: "pending",
-    createdAt: "2026-12-07"
-  },
-  {
-    id: "MMB-2026-4091",
-    serviceId: "photography",
-    serviceTitle: "Photography & Videography",
-    planId: "pho-drone",
-    planName: "Drone + Cinematic",
-    eventDate: "2027-03-04",
-    city: "Coimbatore",
-    venue: "Welcomhotel Heritage Lawn",
-    guestCount: 300,
-    customerName: "Sanjay Natarajan",
-    customerEmail: "sanjay.n@example.com",
-    customerPhone: "+91 94431 88120",
-    notes: "Evening sangeet + morning muhurtham coverage.",
-    totalAmount: 5e4,
-    advanceAmount: 15e3,
-    status: "confirmed",
-    createdAt: "2026-11-28"
-  },
-  {
-    id: "MMB-2026-4074",
-    serviceId: "concert",
-    serviceTitle: "Music Concert",
-    planId: "con-premium",
-    planName: "Premium",
-    eventDate: "2027-01-10",
-    city: "Hyderabad",
-    venue: "HITEX Open Arena",
-    guestCount: 1800,
-    customerName: "Nikhil Varma",
-    customerEmail: "nikhil@echoevents.in",
-    customerPhone: "+91 97011 44590",
-    notes: "Rescheduled due to venue permit shift.",
-    totalAmount: 75e3,
-    advanceAmount: 22500,
-    status: "cancelled",
-    createdAt: "2026-11-20"
-  }
-];
-var INITIAL_TICKETS = [
-  {
-    id: "TKT-01",
-    ticketCode: "MMT-2026-8841",
-    concertId: "con-starlight-chennai",
-    concertTitle: "Starlight Symphony: Live in Arena",
-    artist: "Sid Sriram & The Madras Philharmonic",
-    concertDate: "2027-01-24",
-    concertTime: "7:00 PM",
-    venue: "Nehru Indoor Stadium",
-    city: "Chennai",
-    image: IMAGES.concert,
-    seatIds: ["A4", "A5"],
-    zones: ["vip"],
-    holderName: "Meera Sundaram",
-    holderEmail: "meera.sundaram@example.com",
-    paymentMethod: "upi",
-    totalPaid: 3150,
-    purchasedAt: "2026-12-04",
-    scanned: false
-  },
-  {
-    id: "TKT-02",
-    ticketCode: "MMT-2026-5102",
-    concertId: "con-royal-strings-bengaluru",
-    concertTitle: "Midnight Raga & Electronic Fusion",
-    artist: "Thaikkudam Bridge Collective",
-    concertDate: "2027-02-14",
-    concertTime: "6:30 PM",
-    venue: "Palace Grounds Courtyard",
-    city: "Bengaluru",
-    image: IMAGES.heroGala,
-    seatIds: ["C4", "C5"],
-    zones: ["gold"],
-    holderName: "Vikram Nair",
-    holderEmail: "vikram.nair@example.com",
-    paymentMethod: "card",
-    totalPaid: 1680,
-    purchasedAt: "2026-12-03",
-    scanned: true,
-    scannedAt: "06:42 PM"
-  }
-];
 var GALLERY_ITEMS = [
   {
     id: "g1",
-    title: "Twilight Courtyard Royal Gala",
+    title: "Royal Gala Courtyard",
     category: "Weddings",
-    location: "Jaipur & Chennai",
+    location: "Bespoke Decor",
     image: IMAGES.heroGala,
     span: "md:col-span-2 md:row-span-2"
   },
   {
     id: "g2",
-    title: "Golden Chandelier Mandap",
+    title: "Floral Mandap Architecture",
     category: "Wedding Decor",
-    location: "ITC Grand Chola",
+    location: "Ceremony Styling",
     image: IMAGES.wedding,
     span: ""
   },
   {
     id: "g3",
-    title: "Arena Live Concert Lighting",
+    title: "Arena Concert Production",
     category: "Music Concerts",
-    location: "Nehru Indoor Stadium",
+    location: "Live Stage & Lighting",
     image: IMAGES.concert,
     span: ""
   },
   {
     id: "g4",
-    title: "Emerald Hills Sunset Retreat",
+    title: "Curated Hill & Coastal Retreats",
     category: "Curated Travel",
-    location: "Munnar & Goa",
+    location: "Group Packages",
     image: IMAGES.travel,
     span: ""
   },
   {
     id: "g5",
-    title: "50th Milestone Executive Ballroom",
+    title: "Executive Ballroom Styling",
     category: "Corporate & Parties",
-    location: "Bengaluru",
+    location: "Gala Production",
     image: IMAGES.party,
     span: ""
   },
   {
     id: "g6",
-    title: "Golden-Hour Cinema Direction",
+    title: "4K Cinema Storytelling",
     category: "Photography & Film",
-    location: "Coimbatore",
+    location: "Photo & Drone",
     image: IMAGES.photography,
     span: "md:col-span-2"
   }
@@ -982,9 +726,10 @@ function cloneData(value) {
 var EventNestStore = class {
   constructor() {
     this.services = cloneData(INITIAL_SERVICES);
-    this.concerts = cloneData(INITIAL_CONCERTS);
-    this.bookings = cloneData(INITIAL_BOOKINGS);
-    this.tickets = cloneData(INITIAL_TICKETS);
+    this.concerts = [];
+    this.bookings = [];
+    this.tickets = [];
+    this.inquiries = [];
     this.scanLogs = [];
   }
   getPublicStorefront() {
@@ -1009,6 +754,7 @@ var EventNestStore = class {
       concerts: cloneData(this.concerts),
       bookings: cloneData(this.bookings),
       tickets: cloneData(this.tickets),
+      inquiries: cloneData(this.inquiries),
       scanLogs: cloneData(this.scanLogs)
     };
   }
@@ -1028,7 +774,7 @@ var EventNestStore = class {
     const totalAmount = service.isPerPerson ? plan.price * guestCount : plan.price;
     const advanceAmount = Math.round(totalAmount * 0.3);
     const booking = {
-      id: input.id || `MMB-2026-${Math.floor(4200 + Math.random() * 5700)}`,
+      id: input.id || `MMB-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(4200 + Math.random() * 5700)}`,
       serviceId: service.id,
       serviceTitle: service.title,
       planId: plan.id,
@@ -1055,10 +801,25 @@ var EventNestStore = class {
       return { ok: false, error: "Booking not found.", statusCode: 404 };
     }
     if (target.status !== "pending") {
-      return { ok: false, error: "Only pending bookings can be cancelled by customer.", statusCode: 400 };
+      return {
+        ok: false,
+        error: "Only pending bookings can be cancelled by customer.",
+        statusCode: 400
+      };
     }
     target.status = "cancelled";
     return { ok: true, booking: cloneData(target) };
+  }
+  updateBookingStatus(bookingId, status) {
+    const target = this.bookings.find((b) => b.id === bookingId);
+    if (!target) return null;
+    target.status = status;
+    return cloneData(target);
+  }
+  deleteBooking(bookingId) {
+    const prevLen = this.bookings.length;
+    this.bookings = this.bookings.filter((b) => b.id !== bookingId);
+    return this.bookings.length < prevLen;
   }
   addTicketOrder(input) {
     if (!input || !input.concertId || !Array.isArray(input.seatIds) || input.seatIds.length === 0) {
@@ -1091,7 +852,7 @@ var EventNestStore = class {
     );
     const order = {
       id: input.id || `TKT-${Date.now().toString().slice(-4)}`,
-      ticketCode: input.ticketCode || `MMT-2026-${Math.floor(1e3 + Math.random() * 8999)}`,
+      ticketCode: input.ticketCode || `MMT-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(1e3 + Math.random() * 8999)}`,
       concertId: concert.id,
       concertTitle: concert.title,
       artist: concert.artist,
@@ -1112,11 +873,25 @@ var EventNestStore = class {
     this.tickets = [order, ...this.tickets];
     return { ok: true, order: cloneData(order), concert: cloneData(concert) };
   }
-  updateBookingStatus(bookingId, status) {
-    const target = this.bookings.find((b) => b.id === bookingId);
-    if (!target) return null;
-    target.status = status;
-    return cloneData(target);
+  addServicePlan(serviceId, input) {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc || !input.name?.trim()) return null;
+    const newPlan = {
+      id: `${serviceId.slice(0, 3)}-${Date.now().toString().slice(-5)}`,
+      name: input.name.trim(),
+      subtitle: input.subtitle?.trim() || void 0,
+      price: Math.max(500, Math.round(Number(input.price) || 5e3)),
+      unitLabel: input.unitLabel?.trim() || (svc.isPerPerson ? "per person" : "per event"),
+      isPopular: Boolean(input.isPopular),
+      description: input.description?.trim() || `${input.name.trim()} event package.`,
+      features: Array.isArray(input.features) && input.features.length > 0 ? input.features.map((f) => f.trim()).filter(Boolean) : ["Dedicated event coordinator", "Transparent INR pricing"]
+    };
+    if (newPlan.isPopular) {
+      svc.plans = svc.plans.map((p) => ({ ...p, isPopular: false }));
+    }
+    svc.plans = [...svc.plans, newPlan];
+    svc.startingPrice = Math.min(...svc.plans.map((p) => p.price));
+    return cloneData(svc);
   }
   updateServicePlan(serviceId, planId, updates) {
     const svc = this.services.find((s) => s.id === serviceId);
@@ -1127,6 +902,8 @@ var EventNestStore = class {
       if (p.id === planId) {
         return {
           ...p,
+          name: typeof updates.name === "string" && updates.name.trim() ? updates.name.trim() : p.name,
+          subtitle: typeof updates.subtitle === "string" ? updates.subtitle.trim() || void 0 : p.subtitle,
           price: typeof updates.price === "number" && Number.isFinite(updates.price) ? Math.max(500, Math.round(updates.price)) : p.price,
           description: typeof updates.description === "string" && updates.description.trim() ? updates.description.trim() : p.description,
           isPopular: typeof updates.isPopular === "boolean" ? updates.isPopular : p.isPopular
@@ -1135,6 +912,15 @@ var EventNestStore = class {
       return updates.isPopular ? { ...p, isPopular: false } : p;
     });
     svc.startingPrice = Math.min(...svc.plans.map((p) => p.price));
+    return cloneData(svc);
+  }
+  deleteServicePlan(serviceId, planId) {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    const prevLen = svc.plans.length;
+    svc.plans = svc.plans.filter((p) => p.id !== planId);
+    if (svc.plans.length === prevLen) return null;
+    svc.startingPrice = svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price)) : 0;
     return cloneData(svc);
   }
   updateConcertPrices(concertId, tierPrices) {
@@ -1152,24 +938,74 @@ var EventNestStore = class {
     }));
     return cloneData(concert);
   }
+  updateConcert(concertId, updates) {
+    const concert = this.concerts.find((c) => c.id === concertId);
+    if (!concert) return null;
+    if (typeof updates.title === "string" && updates.title.trim()) {
+      concert.title = updates.title.trim();
+    }
+    if (typeof updates.artist === "string" && updates.artist.trim()) {
+      concert.artist = updates.artist.trim();
+    }
+    if (typeof updates.genre === "string" && updates.genre.trim()) {
+      concert.genre = updates.genre.trim();
+    }
+    if (typeof updates.date === "string" && updates.date.trim()) {
+      concert.date = updates.date.trim();
+    }
+    if (typeof updates.time === "string" && updates.time.trim()) {
+      concert.time = updates.time.trim();
+    }
+    if (typeof updates.city === "string" && updates.city.trim()) {
+      concert.city = updates.city.trim();
+    }
+    if (typeof updates.venue === "string" && updates.venue.trim()) {
+      concert.venue = updates.venue.trim();
+    }
+    if (typeof updates.description === "string" && updates.description.trim()) {
+      concert.description = updates.description.trim();
+    }
+    if (typeof updates.isFeatured === "boolean") {
+      if (updates.isFeatured) {
+        this.concerts = this.concerts.map((c) => ({ ...c, isFeatured: c.id === concertId }));
+      } else {
+        concert.isFeatured = false;
+      }
+    }
+    return cloneData(concert);
+  }
+  deleteConcert(concertId) {
+    const prevLen = this.concerts.length;
+    this.concerts = this.concerts.filter((c) => c.id !== concertId);
+    return this.concerts.length < prevLen;
+  }
   addConcert(input) {
     if (!input.title?.trim() || !input.artist?.trim() || !input.venue?.trim()) {
       return null;
     }
-    const tierPrices = { vip: 1500, gold: 800, regular: 499 };
+    const tierPrices = {
+      vip: Math.max(100, Math.round(Number(input.tierPrices?.vip) || 1500)),
+      gold: Math.max(100, Math.round(Number(input.tierPrices?.gold) || 800)),
+      regular: Math.max(100, Math.round(Number(input.tierPrices?.regular) || 499))
+    };
+    const isFeatured = Boolean(input.isFeatured ?? this.concerts.length === 0);
+    if (isFeatured) {
+      this.concerts = this.concerts.map((c) => ({ ...c, isFeatured: false }));
+    }
     const created = {
       id: `con-${Date.now().toString().slice(-5)}`,
       title: input.title.trim(),
       artist: input.artist.trim(),
-      genre: "Live Arena Concert",
-      date: input.date?.trim() || "2027-04-12",
-      time: "7:00 PM",
+      genre: input.genre?.trim() || "Live Arena Concert",
+      date: input.date?.trim() || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+      time: input.time?.trim() || "7:00 PM",
       venue: input.venue.trim(),
       city: input.city?.trim() || "Chennai",
       image: IMAGES.concert,
-      description: "Newly scheduled MM EventNest live arena performance with VIP, Gold, and Regular seating.",
+      description: input.description?.trim() || "Live arena performance with VIP, Gold, and Regular reserved seating.",
+      isFeatured,
       tierPrices,
-      seats: generateConcertSeats(tierPrices, ["A5", "B4", "C3"])
+      seats: generateConcertSeats(tierPrices, [])
     };
     this.concerts = [created, ...this.concerts];
     return cloneData(created);
@@ -1201,6 +1037,34 @@ var EventNestStore = class {
       tickets: cloneData(this.tickets),
       scanLogs: cloneData(this.scanLogs)
     };
+  }
+  addInquiry(input) {
+    if (!input?.name?.trim() || !input?.email?.trim() || !input?.message?.trim()) {
+      return { ok: false, error: "Name, email, and message are required." };
+    }
+    const inquiry = {
+      id: `INQ-${Date.now().toString().slice(-5)}`,
+      name: input.name.trim(),
+      email: input.email.trim(),
+      phone: input.phone?.trim() || "",
+      topic: input.topic?.trim() || "General Inquiry",
+      message: input.message.trim(),
+      status: "new",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
+    };
+    this.inquiries = [inquiry, ...this.inquiries];
+    return { ok: true, inquiry: cloneData(inquiry) };
+  }
+  updateInquiryStatus(id, status) {
+    const target = this.inquiries.find((i) => i.id === id);
+    if (!target) return null;
+    target.status = status;
+    return cloneData(target);
+  }
+  deleteInquiry(id) {
+    const prevLen = this.inquiries.length;
+    this.inquiries = this.inquiries.filter((i) => i.id !== id);
+    return this.inquiries.length < prevLen;
   }
 };
 
@@ -1259,6 +1123,14 @@ async function createServerApp(options = {}) {
       return;
     }
     res.status(201).json({ order: result.order, concert: result.concert });
+  });
+  app.post("/api/inquiries", (req, res) => {
+    const result = store.addInquiry(req.body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ inquiry: result.inquiry });
   });
   app.get("/api/admin/session", (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
@@ -1339,6 +1211,33 @@ async function createServerApp(options = {}) {
       res.json({ booking: updated });
     }
   );
+  app.delete(
+    "/api/admin/bookings/:id",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const deleted = store.deleteBooking(req.params.id);
+      if (!deleted) {
+        res.status(404).json({ error: "Booking not found." });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.id });
+    }
+  );
+  app.post(
+    "/api/admin/services/:serviceId/plans",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const serviceId = req.params.serviceId;
+      const updated = store.addServicePlan(serviceId, req.body);
+      if (!updated) {
+        res.status(400).json({ error: "Unable to add service plan." });
+        return;
+      }
+      res.status(201).json({ service: updated });
+    }
+  );
   app.patch(
     "/api/admin/services/:serviceId/plans/:planId",
     auth.requireAdminAuth,
@@ -1347,6 +1246,8 @@ async function createServerApp(options = {}) {
       const serviceId = req.params.serviceId;
       const planId = req.params.planId;
       const updated = store.updateServicePlan(serviceId, planId, {
+        name: req.body?.name,
+        subtitle: req.body?.subtitle,
         price: req.body?.price,
         description: req.body?.description,
         isPopular: req.body?.isPopular
@@ -1356,6 +1257,47 @@ async function createServerApp(options = {}) {
         return;
       }
       res.json({ service: updated });
+    }
+  );
+  app.delete(
+    "/api/admin/services/:serviceId/plans/:planId",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const serviceId = req.params.serviceId;
+      const planId = req.params.planId;
+      const updated = store.deleteServicePlan(serviceId, planId);
+      if (!updated) {
+        res.status(404).json({ error: "Service or plan not found." });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+  app.patch(
+    "/api/admin/concerts/:concertId",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.updateConcert(req.params.concertId, req.body);
+      if (!updated) {
+        res.status(404).json({ error: "Concert not found." });
+        return;
+      }
+      res.json({ concert: updated });
+    }
+  );
+  app.delete(
+    "/api/admin/concerts/:concertId",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const deleted = store.deleteConcert(req.params.concertId);
+      if (!deleted) {
+        res.status(404).json({ error: "Concert not found." });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.concertId });
     }
   );
   app.patch(
@@ -1397,6 +1339,37 @@ async function createServerApp(options = {}) {
       const code = typeof req.body?.code === "string" ? req.body.code : "";
       const outcome = store.verifyAndScanTicket(code);
       res.json(outcome);
+    }
+  );
+  app.patch(
+    "/api/admin/inquiries/:id/status",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const status = req.body?.status;
+      if (status !== "new" && status !== "resolved") {
+        res.status(400).json({ error: "Invalid inquiry status." });
+        return;
+      }
+      const updated = store.updateInquiryStatus(req.params.id, status);
+      if (!updated) {
+        res.status(404).json({ error: "Inquiry not found." });
+        return;
+      }
+      res.json({ inquiry: updated });
+    }
+  );
+  app.delete(
+    "/api/admin/inquiries/:id",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const deleted = store.deleteInquiry(req.params.id);
+      if (!deleted) {
+        res.status(404).json({ error: "Inquiry not found." });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.id });
     }
   );
   app.use("/api", (_req, res) => {

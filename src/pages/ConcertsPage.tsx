@@ -82,7 +82,16 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
       </section>
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        {filtered.length === 0 ? (
+        {concerts.length === 0 ? (
+          <div className="bg-white rounded-3xl p-12 text-center luxury-shadow border border-[#1E1B4B]/8">
+            <p className="font-serif text-2xl font-bold text-[#1E1B4B]">
+              No Live Concerts Scheduled Yet
+            </p>
+            <p className="text-sm text-[#64748B] mt-2">
+              Upcoming arena shows and reserved-seat releases published in the Admin Console will appear here automatically.
+            </p>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="bg-white rounded-3xl p-12 text-center luxury-shadow border border-[#1E1B4B]/8">
             <p className="font-serif text-2xl font-bold text-[#1E1B4B]">No matching concerts</p>
             <p className="text-sm text-[#64748B] mt-2">

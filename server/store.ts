@@ -1,15 +1,13 @@
 import {
   generateConcertSeats,
   IMAGES,
-  INITIAL_BOOKINGS,
-  INITIAL_CONCERTS,
   INITIAL_SERVICES,
-  INITIAL_TICKETS,
 } from '../src/data/mockData.ts';
 import type {
   Booking,
   BookingStatus,
   ConcertEvent,
+  ContactInquiry,
   ScanLogEntry,
   SeatZone,
   ServiceId,
@@ -26,9 +24,44 @@ function cloneData<T>(value: T): T {
 export interface NewConcertInput {
   title: string;
   artist: string;
+  genre?: string;
   date?: string;
+  time?: string;
   city?: string;
   venue: string;
+  description?: string;
+  isFeatured?: boolean;
+  tierPrices?: Record<SeatZone, number>;
+}
+
+export interface UpdateConcertInput {
+  title?: string;
+  artist?: string;
+  genre?: string;
+  date?: string;
+  time?: string;
+  city?: string;
+  venue?: string;
+  description?: string;
+  isFeatured?: boolean;
+}
+
+export interface NewServicePlanInput {
+  name: string;
+  subtitle?: string;
+  price: number;
+  unitLabel?: string;
+  isPopular?: boolean;
+  description: string;
+  features?: string[];
+}
+
+export interface NewInquiryInput {
+  name: string;
+  email: string;
+  phone?: string;
+  topic: string;
+  message: string;
 }
 
 export class EventNestStore {
@@ -36,13 +69,15 @@ export class EventNestStore {
   private concerts: ConcertEvent[];
   private bookings: Booking[];
   private tickets: TicketOrder[];
+  private inquiries: ContactInquiry[];
   private scanLogs: ScanLogEntry[];
 
   constructor() {
     this.services = cloneData(INITIAL_SERVICES);
-    this.concerts = cloneData(INITIAL_CONCERTS);
-    this.bookings = cloneData(INITIAL_BOOKINGS);
-    this.tickets = cloneData(INITIAL_TICKETS);
+    this.concerts = [];
+    this.bookings = [];
+    this.tickets = [];
+    this.inquiries = [];
     this.scanLogs = [];
   }
 
@@ -73,6 +108,7 @@ export class EventNestStore {
     concerts: ConcertEvent[];
     bookings: Booking[];
     tickets: TicketOrder[];
+    inquiries: ContactInquiry[];
     scanLogs: ScanLogEntry[];
   } {
     return {
@@ -80,6 +116,7 @@ export class EventNestStore {
       concerts: cloneData(this.concerts),
       bookings: cloneData(this.bookings),
       tickets: cloneData(this.tickets),
+      inquiries: cloneData(this.inquiries),
       scanLogs: cloneData(this.scanLogs),
     };
   }
@@ -103,7 +140,7 @@ export class EventNestStore {
     const advanceAmount = Math.round(totalAmount * 0.3);
 
     const booking: Booking = {
-      id: input.id || `MMB-2026-${Math.floor(4200 + Math.random() * 5700)}`,
+      id: input.id || `MMB-${new Date().getFullYear()}-${Math.floor(4200 + Math.random() * 5700)}`,
       serviceId: service.id,
       serviceTitle: service.title,
       planId: plan.id,
@@ -126,19 +163,42 @@ export class EventNestStore {
     return { ok: true, booking: cloneData(booking) };
   }
 
-  cancelCustomerBooking(bookingId: string): { ok: true; booking: Booking } | { ok: false; error: string; statusCode: number } {
+  cancelCustomerBooking(
+    bookingId: string
+  ): { ok: true; booking: Booking } | { ok: false; error: string; statusCode: number } {
     const target = this.bookings.find((b) => b.id === bookingId);
     if (!target) {
       return { ok: false, error: 'Booking not found.', statusCode: 404 };
     }
     if (target.status !== 'pending') {
-      return { ok: false, error: 'Only pending bookings can be cancelled by customer.', statusCode: 400 };
+      return {
+        ok: false,
+        error: 'Only pending bookings can be cancelled by customer.',
+        statusCode: 400,
+      };
     }
     target.status = 'cancelled';
     return { ok: true, booking: cloneData(target) };
   }
 
-  addTicketOrder(input: TicketOrder): { ok: true; order: TicketOrder; concert: ConcertEvent } | { ok: false; error: string; statusCode: number } {
+  updateBookingStatus(bookingId: string, status: BookingStatus): Booking | null {
+    const target = this.bookings.find((b) => b.id === bookingId);
+    if (!target) return null;
+    target.status = status;
+    return cloneData(target);
+  }
+
+  deleteBooking(bookingId: string): boolean {
+    const prevLen = this.bookings.length;
+    this.bookings = this.bookings.filter((b) => b.id !== bookingId);
+    return this.bookings.length < prevLen;
+  }
+
+  addTicketOrder(
+    input: TicketOrder
+  ):
+    | { ok: true; order: TicketOrder; concert: ConcertEvent }
+    | { ok: false; error: string; statusCode: number } {
     if (!input || !input.concertId || !Array.isArray(input.seatIds) || input.seatIds.length === 0) {
       return { ok: false, error: 'Invalid ticket order payload.', statusCode: 400 };
     }
@@ -175,7 +235,9 @@ export class EventNestStore {
 
     const order: TicketOrder = {
       id: input.id || `TKT-${Date.now().toString().slice(-4)}`,
-      ticketCode: input.ticketCode || `MMT-2026-${Math.floor(1000 + Math.random() * 8999)}`,
+      ticketCode:
+        input.ticketCode ||
+        `MMT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
       concertId: concert.id,
       concertTitle: concert.title,
       artist: concert.artist,
@@ -198,17 +260,36 @@ export class EventNestStore {
     return { ok: true, order: cloneData(order), concert: cloneData(concert) };
   }
 
-  updateBookingStatus(bookingId: string, status: BookingStatus): Booking | null {
-    const target = this.bookings.find((b) => b.id === bookingId);
-    if (!target) return null;
-    target.status = status;
-    return cloneData(target);
+  addServicePlan(serviceId: ServiceId, input: NewServicePlanInput): ServiceItem | null {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc || !input.name?.trim()) return null;
+
+    const newPlan: ServicePlan = {
+      id: `${serviceId.slice(0, 3)}-${Date.now().toString().slice(-5)}`,
+      name: input.name.trim(),
+      subtitle: input.subtitle?.trim() || undefined,
+      price: Math.max(500, Math.round(Number(input.price) || 5000)),
+      unitLabel: input.unitLabel?.trim() || (svc.isPerPerson ? 'per person' : 'per event'),
+      isPopular: Boolean(input.isPopular),
+      description: input.description?.trim() || `${input.name.trim()} event package.`,
+      features:
+        Array.isArray(input.features) && input.features.length > 0
+          ? input.features.map((f) => f.trim()).filter(Boolean)
+          : ['Dedicated event coordinator', 'Transparent INR pricing'],
+    };
+
+    if (newPlan.isPopular) {
+      svc.plans = svc.plans.map((p) => ({ ...p, isPopular: false }));
+    }
+    svc.plans = [...svc.plans, newPlan];
+    svc.startingPrice = Math.min(...svc.plans.map((p) => p.price));
+    return cloneData(svc);
   }
 
   updateServicePlan(
     serviceId: ServiceId,
     planId: string,
-    updates: Partial<Pick<ServicePlan, 'price' | 'description' | 'isPopular'>>
+    updates: Partial<Pick<ServicePlan, 'name' | 'subtitle' | 'price' | 'description' | 'isPopular'>>
   ): ServiceItem | null {
     const svc = this.services.find((s) => s.id === serviceId);
     if (!svc) return null;
@@ -220,6 +301,14 @@ export class EventNestStore {
       if (p.id === planId) {
         return {
           ...p,
+          name:
+            typeof updates.name === 'string' && updates.name.trim()
+              ? updates.name.trim()
+              : p.name,
+          subtitle:
+            typeof updates.subtitle === 'string'
+              ? updates.subtitle.trim() || undefined
+              : p.subtitle,
           price:
             typeof updates.price === 'number' && Number.isFinite(updates.price)
               ? Math.max(500, Math.round(updates.price))
@@ -236,6 +325,18 @@ export class EventNestStore {
     });
 
     svc.startingPrice = Math.min(...svc.plans.map((p) => p.price));
+    return cloneData(svc);
+  }
+
+  deleteServicePlan(serviceId: ServiceId, planId: string): ServiceItem | null {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    const prevLen = svc.plans.length;
+    svc.plans = svc.plans.filter((p) => p.id !== planId);
+    if (svc.plans.length === prevLen) return null;
+
+    svc.startingPrice =
+      svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price)) : 0;
     return cloneData(svc);
   }
 
@@ -261,26 +362,82 @@ export class EventNestStore {
     return cloneData(concert);
   }
 
+  updateConcert(concertId: string, updates: UpdateConcertInput): ConcertEvent | null {
+    const concert = this.concerts.find((c) => c.id === concertId);
+    if (!concert) return null;
+
+    if (typeof updates.title === 'string' && updates.title.trim()) {
+      concert.title = updates.title.trim();
+    }
+    if (typeof updates.artist === 'string' && updates.artist.trim()) {
+      concert.artist = updates.artist.trim();
+    }
+    if (typeof updates.genre === 'string' && updates.genre.trim()) {
+      concert.genre = updates.genre.trim();
+    }
+    if (typeof updates.date === 'string' && updates.date.trim()) {
+      concert.date = updates.date.trim();
+    }
+    if (typeof updates.time === 'string' && updates.time.trim()) {
+      concert.time = updates.time.trim();
+    }
+    if (typeof updates.city === 'string' && updates.city.trim()) {
+      concert.city = updates.city.trim();
+    }
+    if (typeof updates.venue === 'string' && updates.venue.trim()) {
+      concert.venue = updates.venue.trim();
+    }
+    if (typeof updates.description === 'string' && updates.description.trim()) {
+      concert.description = updates.description.trim();
+    }
+    if (typeof updates.isFeatured === 'boolean') {
+      if (updates.isFeatured) {
+        this.concerts = this.concerts.map((c) => ({ ...c, isFeatured: c.id === concertId }));
+      } else {
+        concert.isFeatured = false;
+      }
+    }
+
+    return cloneData(concert);
+  }
+
+  deleteConcert(concertId: string): boolean {
+    const prevLen = this.concerts.length;
+    this.concerts = this.concerts.filter((c) => c.id !== concertId);
+    return this.concerts.length < prevLen;
+  }
+
   addConcert(input: NewConcertInput): ConcertEvent | null {
     if (!input.title?.trim() || !input.artist?.trim() || !input.venue?.trim()) {
       return null;
     }
 
-    const tierPrices: Record<SeatZone, number> = { vip: 1500, gold: 800, regular: 499 };
+    const tierPrices: Record<SeatZone, number> = {
+      vip: Math.max(100, Math.round(Number(input.tierPrices?.vip) || 1500)),
+      gold: Math.max(100, Math.round(Number(input.tierPrices?.gold) || 800)),
+      regular: Math.max(100, Math.round(Number(input.tierPrices?.regular) || 499)),
+    };
+    const isFeatured = Boolean(input.isFeatured ?? this.concerts.length === 0);
+    if (isFeatured) {
+      this.concerts = this.concerts.map((c) => ({ ...c, isFeatured: false }));
+    }
+
     const created: ConcertEvent = {
       id: `con-${Date.now().toString().slice(-5)}`,
       title: input.title.trim(),
       artist: input.artist.trim(),
-      genre: 'Live Arena Concert',
-      date: input.date?.trim() || '2027-04-12',
-      time: '7:00 PM',
+      genre: input.genre?.trim() || 'Live Arena Concert',
+      date: input.date?.trim() || new Date().toISOString().slice(0, 10),
+      time: input.time?.trim() || '7:00 PM',
       venue: input.venue.trim(),
       city: input.city?.trim() || 'Chennai',
       image: IMAGES.concert,
       description:
-        'Newly scheduled MM EventNest live arena performance with VIP, Gold, and Regular seating.',
+        input.description?.trim() ||
+        'Live arena performance with VIP, Gold, and Regular reserved seating.',
+      isFeatured,
       tierPrices,
-      seats: generateConcertSeats(tierPrices, ['A5', 'B4', 'C3']),
+      seats: generateConcertSeats(tierPrices, []),
     };
 
     this.concerts = [created, ...this.concerts];
@@ -322,5 +479,36 @@ export class EventNestStore {
       tickets: cloneData(this.tickets),
       scanLogs: cloneData(this.scanLogs),
     };
+  }
+
+  addInquiry(input: NewInquiryInput): { ok: true; inquiry: ContactInquiry } | { ok: false; error: string } {
+    if (!input?.name?.trim() || !input?.email?.trim() || !input?.message?.trim()) {
+      return { ok: false, error: 'Name, email, and message are required.' };
+    }
+    const inquiry: ContactInquiry = {
+      id: `INQ-${Date.now().toString().slice(-5)}`,
+      name: input.name.trim(),
+      email: input.email.trim(),
+      phone: input.phone?.trim() || '',
+      topic: input.topic?.trim() || 'General Inquiry',
+      message: input.message.trim(),
+      status: 'new',
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    this.inquiries = [inquiry, ...this.inquiries];
+    return { ok: true, inquiry: cloneData(inquiry) };
+  }
+
+  updateInquiryStatus(id: string, status: 'new' | 'resolved'): ContactInquiry | null {
+    const target = this.inquiries.find((i) => i.id === id);
+    if (!target) return null;
+    target.status = status;
+    return cloneData(target);
+  }
+
+  deleteInquiry(id: string): boolean {
+    const prevLen = this.inquiries.length;
+    this.inquiries = this.inquiries.filter((i) => i.id !== id);
+    return this.inquiries.length < prevLen;
   }
 }

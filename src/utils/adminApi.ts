@@ -2,6 +2,7 @@ import type {
   Booking,
   BookingStatus,
   ConcertEvent,
+  ContactInquiry,
   ScanLogEntry,
   SeatZone,
   ServiceId,
@@ -33,6 +34,7 @@ export interface StorefrontPayload {
 }
 
 export interface AdminDashboardPayload extends StorefrontPayload {
+  inquiries: ContactInquiry[];
   scanLogs: ScanLogEntry[];
 }
 
@@ -100,6 +102,22 @@ export async function purchaseConcertTickets(
     body: JSON.stringify(order),
   });
   return parseJsonResponse<{ order: TicketOrder; concert: ConcertEvent }>(res);
+}
+
+export async function createContactInquiry(input: {
+  name: string;
+  email: string;
+  phone: string;
+  topic: string;
+  message: string;
+}): Promise<{ inquiry: ContactInquiry }> {
+  const res = await fetch('/api/inquiries', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(input),
+  });
+  return parseJsonResponse<{ inquiry: ContactInquiry }>(res);
 }
 
 export async function fetchAdminSession(): Promise<AdminSessionPayload> {
@@ -171,6 +189,33 @@ export async function updateAdminBookingStatus(
   return parseJsonResponse<{ booking: Booking }>(res);
 }
 
+export async function deleteAdminBooking(bookingId: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  return parseJsonResponse<{ deleted: boolean; id: string }>(res);
+}
+
+export async function createAdminServicePlan(
+  serviceId: ServiceId,
+  plan: {
+    name: string;
+    subtitle?: string;
+    price: number;
+    description: string;
+    isPopular?: boolean;
+  }
+): Promise<{ service: ServiceItem }> {
+  const res = await fetch(`/api/admin/services/${encodeURIComponent(serviceId)}/plans`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(plan),
+  });
+  return parseJsonResponse<{ service: ServiceItem }>(res);
+}
+
 export async function updateAdminServicePlan(
   serviceId: ServiceId,
   plan: ServicePlan
@@ -182,10 +227,26 @@ export async function updateAdminServicePlan(
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
       body: JSON.stringify({
+        name: plan.name,
+        subtitle: plan.subtitle,
         price: plan.price,
         description: plan.description,
         isPopular: plan.isPopular,
       }),
+    }
+  );
+  return parseJsonResponse<{ service: ServiceItem }>(res);
+}
+
+export async function deleteAdminServicePlan(
+  serviceId: ServiceId,
+  planId: string
+): Promise<{ service: ServiceItem }> {
+  const res = await fetch(
+    `/api/admin/services/${encodeURIComponent(serviceId)}/plans/${encodeURIComponent(planId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
     }
   );
   return parseJsonResponse<{ service: ServiceItem }>(res);
@@ -204,12 +265,43 @@ export async function updateAdminConcertPrices(
   return parseJsonResponse<{ concert: ConcertEvent }>(res);
 }
 
+export async function updateAdminConcert(
+  concertId: string,
+  updates: {
+    title?: string;
+    artist?: string;
+    date?: string;
+    time?: string;
+    city?: string;
+    venue?: string;
+    description?: string;
+    isFeatured?: boolean;
+  }
+): Promise<{ concert: ConcertEvent }> {
+  const res = await fetch(`/api/admin/concerts/${encodeURIComponent(concertId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(updates),
+  });
+  return parseJsonResponse<{ concert: ConcertEvent }>(res);
+}
+
+export async function deleteAdminConcert(concertId: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/admin/concerts/${encodeURIComponent(concertId)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  return parseJsonResponse<{ deleted: boolean; id: string }>(res);
+}
+
 export async function createAdminConcert(concert: {
   title: string;
   artist: string;
   date: string;
   city: string;
   venue: string;
+  tierPrices?: Record<SeatZone, number>;
 }): Promise<{ concert: ConcertEvent }> {
   const res = await fetch('/api/admin/concerts', {
     method: 'POST',
@@ -236,4 +328,25 @@ export async function verifyAdminTicket(code: string): Promise<{
     tickets: TicketOrder[];
     scanLogs: ScanLogEntry[];
   }>(res);
+}
+
+export async function updateAdminInquiryStatus(
+  id: string,
+  status: 'new' | 'resolved'
+): Promise<{ inquiry: ContactInquiry }> {
+  const res = await fetch(`/api/admin/inquiries/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ status }),
+  });
+  return parseJsonResponse<{ inquiry: ContactInquiry }>(res);
+}
+
+export async function deleteAdminInquiry(id: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/admin/inquiries/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  return parseJsonResponse<{ deleted: boolean; id: string }>(res);
 }

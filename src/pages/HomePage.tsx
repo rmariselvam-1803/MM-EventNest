@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ConcertEvent, RoutePage, ServiceId, ServiceItem } from '../types';
-import { GALLERY_ITEMS, IMAGES, TESTIMONIALS } from '../data/mockData';
+import { GALLERY_ITEMS, IMAGES } from '../data/mockData';
 import { calculateCountdown, formatDisplayDate, formatINR } from '../utils/format';
 import { SmartImage } from '../components/SmartImage';
 import { ServiceIcon } from '../components/ServiceIcon';
@@ -20,18 +20,13 @@ import { ServiceIcon } from '../components/ServiceIcon';
 interface HomePageProps {
   services: ServiceItem[];
   concerts: ConcertEvent[];
+  activeBookingsCount?: number;
+  bookedSeatsCount?: number;
   onNavigate: (page: RoutePage) => void;
   onSelectService: (serviceId: ServiceId) => void;
   onSelectConcert: (concertId: string) => void;
   onStartBooking: (serviceId: ServiceId, planId?: string) => void;
 }
-
-const STATS = [
-  { target: 1450, suffix: '+', label: 'Luxury Events Orchestrated' },
-  { target: 85000, suffix: '+', label: 'Live Concert Seats Booked' },
-  { target: 98, suffix: '%', label: 'Client Satisfaction Score' },
-  { target: 18, suffix: '', label: 'Destination Cities Covered' },
-];
 
 const HOW_IT_WORKS = [
   {
@@ -112,12 +107,23 @@ function AnimatedCounter({ target, suffix }: { target: number; suffix: string })
 export function HomePage({
   services,
   concerts,
+  activeBookingsCount = 0,
+  bookedSeatsCount = 0,
   onNavigate,
   onSelectService,
   onSelectConcert,
   onStartBooking,
 }: HomePageProps) {
   const featuredConcert = concerts.find((c) => c.isFeatured) || concerts[0];
+  const defaultService = services[0];
+  const defaultPlan =
+    defaultService?.plans.find((p) => p.isPopular) || defaultService?.plans[0];
+  const liveStats = [
+    { target: activeBookingsCount, suffix: '', label: 'Active Event Bookings' },
+    { target: bookedSeatsCount, suffix: '', label: 'Concert Seats Booked' },
+    { target: concerts.length, suffix: '', label: 'Upcoming Live Concerts' },
+    { target: services.length, suffix: '', label: 'Service Divisions Live' },
+  ];
 
   // Target countdown 14 days ahead from mount for lively visual ticker
   const targetTimestamp = useMemo(() => Date.now() + (14 * 86400 + 7 * 3600 + 42 * 60 + 18) * 1000, []);
@@ -217,23 +223,25 @@ export function HomePage({
                   ))}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onStartBooking('wedding', 'wed-premium')}
-                  className="w-full py-3 rounded-xl bg-white text-[#1E1B4B] hover:bg-[#FAF8F5] font-semibold text-sm transition-colors"
-                >
-                  Start Custom Event Booking
-                </button>
+                {defaultService && (
+                  <button
+                    type="button"
+                    onClick={() => onStartBooking(defaultService.id, defaultPlan?.id)}
+                    className="w-full py-3 rounded-xl bg-white text-[#1E1B4B] hover:bg-[#FAF8F5] font-semibold text-sm transition-colors"
+                  >
+                    Start Custom Event Booking
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 2. Animated Stats Strip */}
+      {/* 2. Live Platform Stats Strip */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-10 relative z-20">
         <div className="bg-white rounded-3xl luxury-shadow border border-[#1E1B4B]/8 p-6 sm:p-8 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
-          {STATS.map((stat) => (
+          {liveStats.map((stat) => (
             <div key={stat.label} className="text-center lg:text-left">
               <p className="font-serif text-3xl sm:text-4xl font-bold text-[#1E1B4B]">
                 <AnimatedCounter target={stat.target} suffix={stat.suffix} />
@@ -479,39 +487,7 @@ export function HomePage({
         </div>
       </section>
 
-      {/* 7. Client Testimonials */}
-      <section className="hero-gradient py-20 lg:py-24 text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl mb-12">
-            <p className="text-sm font-semibold text-[#F5B841]">Client Stories</p>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold text-white mt-2">
-              Trusted by Families, Artists &amp; Corporate Leaders
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
-            {TESTIMONIALS.map((item) => (
-              <blockquote
-                key={item.id}
-                className="glass-card-dark rounded-3xl p-7 flex flex-col justify-between gap-6"
-              >
-                <p className="text-sm sm:text-base text-white/90 leading-relaxed font-normal">
-                  “{item.quote}”
-                </p>
-                <footer className="pt-4 border-t border-white/15">
-                  <p className="font-serif text-lg font-semibold text-white">{item.name}</p>
-                  <p className="text-xs text-[#F5B841] mt-0.5">
-                    {item.role} · {item.location}
-                  </p>
-                  <p className="text-xs text-white/65 mt-1">{item.metric}</p>
-                </footer>
-              </blockquote>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* 8. Curated Event Gallery */}
+      {/* 7. Curated Event Gallery */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-24">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12">
           <div>

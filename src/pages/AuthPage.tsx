@@ -59,7 +59,7 @@ export function AuthPage({ onSuccessAuth }: AuthPageProps) {
             from a single luxury client lounge.
           </p>
           <p className="text-xs text-[#F5B841] font-medium pt-2">
-            Trusted by 1,450+ families &amp; 85,000+ live concert guests across India
+            Personal event reservations, curated travel itineraries &amp; instant digital QR passes
           </p>
         </div>
       </div>

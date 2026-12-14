@@ -247,21 +247,107 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
   assert.equal(loginRedirectWhenAuthed.status, 302);
   assert.equal(loginRedirectWhenAuthed.headers.location, '/admin');
 
-  // 8. Authenticated dashboard & booking status mutation work
+  // 8. Authenticated dashboard starts empty of sample data & syncs real website/admin CRUD
   const dashRes = await invokeExpress(app, 'GET', '/api/admin/dashboard', {
     headers: { Cookie: cookiePair },
   });
   assert.equal(dashRes.status, 200);
-  const dashData = dashRes.json<{ bookings: unknown[] }>();
-  assert.ok(Array.isArray(dashData.bookings) && dashData.bookings.length > 0);
+  const dashData = dashRes.json<{
+    bookings: unknown[];
+    tickets: unknown[];
+    concerts: unknown[];
+    inquiries: unknown[];
+    services: unknown[];
+  }>();
+  assert.equal(dashData.bookings.length, 0);
+  assert.equal(dashData.tickets.length, 0);
+  assert.equal(dashData.concerts.length, 0);
+  assert.equal(dashData.inquiries.length, 0);
+  assert.equal(dashData.services.length, 5);
 
-  const mutateRes = await invokeExpress(app, 'PATCH', '/api/admin/bookings/MMB-2026-4118/status', {
-    headers: { Cookie: cookiePair },
-    body: { status: 'confirmed' },
+  // Create real booking via public endpoint -> reflected in Admin -> confirm & delete
+  const createBookingRes = await invokeExpress(app, 'POST', '/api/bookings', {
+    body: {
+      serviceId: 'wedding',
+      planId: 'wed-premium',
+      eventDate: '2027-02-14',
+      city: 'Chennai',
+      venue: 'Taj Coromandel',
+      guestCount: 250,
+      customerName: 'Ananya',
+      customerEmail: 'ananya@example.com',
+      customerPhone: '9876543210',
+    },
   });
+  assert.equal(createBookingRes.status, 201);
+  const createdBooking = createBookingRes.json<{ booking: { id: string; status: string } }>().booking;
+  assert.equal(createdBooking.status, 'pending');
+
+  const mutateRes = await invokeExpress(
+    app,
+    'PATCH',
+    `/api/admin/bookings/${createdBooking.id}/status`,
+    {
+      headers: { Cookie: cookiePair },
+      body: { status: 'confirmed' },
+    }
+  );
   assert.equal(mutateRes.status, 200);
   const mutated = mutateRes.json<{ booking: { status: string } }>();
   assert.equal(mutated.booking.status, 'confirmed');
+
+  // Create concert in Admin -> all seats open -> book ticket -> verify in QR scanner -> edit & delete concert
+  const addConcertRes = await invokeExpress(app, 'POST', '/api/admin/concerts', {
+    headers: { Cookie: cookiePair },
+    body: {
+      title: 'Live Fusion Night',
+      artist: 'Live Ensemble',
+      date: '2027-05-01',
+      city: 'Chennai',
+      venue: 'Music Academy',
+    },
+  });
+  assert.equal(addConcertRes.status, 201);
+  const createdConcert = addConcertRes.json<{
+    concert: { id: string; seats: Array<{ id: string; status: string }> };
+  }>().concert;
+  assert.equal(
+    createdConcert.seats.every((s) => s.status === 'available'),
+    true
+  );
+
+  // Public inquiry -> appears in Admin inquiries
+  const inqRes = await invokeExpress(app, 'POST', '/api/inquiries', {
+    body: {
+      name: 'Arun',
+      email: 'arun@example.com',
+      phone: '8270365531',
+      topic: 'Wedding Event Decoration',
+      message: 'Looking for wedding decor pricing for 300 guests.',
+    },
+  });
+  assert.equal(inqRes.status, 201);
+  const afterSyncDash = await invokeExpress(app, 'GET', '/api/admin/dashboard', {
+    headers: { Cookie: cookiePair },
+  });
+  const synced = afterSyncDash.json<{
+    bookings: unknown[];
+    concerts: unknown[];
+    inquiries: unknown[];
+  }>();
+  assert.equal(synced.bookings.length, 1);
+  assert.equal(synced.concerts.length, 1);
+  assert.equal(synced.inquiries.length, 1);
+
+  const deleteBookingRes = await invokeExpress(
+    app,
+    'DELETE',
+    `/api/admin/bookings/${createdBooking.id}`,
+    { headers: { Cookie: cookiePair } }
+  );
+  assert.equal(deleteBookingRes.status, 200);
+  const storefrontAfterDel = await invokeExpress(app, 'GET', '/api/storefront');
+  assert.equal(storefrontAfterDel.json<{ bookings: unknown[] }>().bookings.length, 0);
 
   // 9. Logout destroys server session and clears cookie; replaying old cookie fails
   const logoutRes = await invokeExpress(app, 'POST', '/api/admin/logout', {
