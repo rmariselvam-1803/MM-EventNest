@@ -29,6 +29,7 @@ export type RoutePage =
   | 'auth'
   | 'about'
   | 'contact'
+  | 'admin-login'
   | 'admin';
 
 export interface ServicePlan {

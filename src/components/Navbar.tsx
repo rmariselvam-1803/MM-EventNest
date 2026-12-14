@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, X, ShieldCheck, User } from 'lucide-react';
+import { Menu, X, User } from 'lucide-react';
 import type { RoutePage } from '../types';
 import { BrandLogo } from './BrandLogo';
 
@@ -12,6 +12,7 @@ interface NavbarProps {
 }
 
 const NAV_LINKS: { label: string; page: RoutePage }[] = [
+  { label: 'Home', page: 'home' },
   { label: 'Services', page: 'services' },
   { label: 'Concerts', page: 'concerts' },
   { label: 'My Bookings', page: 'my-bookings' },
@@ -50,7 +51,7 @@ export function Navbar({
         {/* Zone 2: Clean Single-Line Nav Links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden lg:flex items-center gap-7"
+          className="hidden lg:flex items-center gap-5 xl:gap-7"
         >
           {NAV_LINKS.map((item) => {
             const isActive =
@@ -93,14 +94,6 @@ export function Navbar({
         <div className="hidden lg:flex items-center gap-3 shrink-0">
           <button
             type="button"
-            onClick={() => handleNav('admin')}
-            className="px-3.5 py-2 rounded-xl text-sm font-medium text-white/85 hover:text-white hover:bg-white/10 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <ShieldCheck className="w-4 h-4 text-[#F5B841]" aria-hidden="true" />
-            Admin
-          </button>
-          <button
-            type="button"
             onClick={() => handleNav('auth')}
             className="btn-gold px-5 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
@@ -124,50 +117,39 @@ export function Navbar({
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="lg:hidden bg-[#1E1B4B] border-t border-white/10 px-4 pt-3 pb-6 space-y-1 shadow-2xl">
-          <button
-            type="button"
-            onClick={() => handleNav('home')}
-            className={`w-full text-left px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
-              currentPage === 'home'
-                ? 'bg-white/12 text-[#F5B841]'
-                : 'text-white/90 hover:bg-white/8'
-            }`}
-          >
-            Home
-          </button>
-          {NAV_LINKS.map((item) => (
-            <button
-              key={item.page}
-              type="button"
-              onClick={() => handleNav(item.page)}
-              className={`w-full text-left px-4 py-3 rounded-xl text-sm font-medium transition-colors flex items-center justify-between ${
-                currentPage === item.page
-                  ? 'bg-white/12 text-[#F5B841]'
-                  : 'text-white/90 hover:bg-white/8'
-              }`}
-            >
-              <span>{item.label}</span>
-              {item.page === 'my-tickets' && (
-                <span className="text-xs text-[#F5B841] tabular-nums">{ticketsCount}</span>
-              )}
-              {item.page === 'my-bookings' && (
-                <span className="text-xs text-white/60 tabular-nums">{bookingsCount}</span>
-              )}
-            </button>
-          ))}
-          <div className="pt-3 mt-3 border-t border-white/10 grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => handleNav('admin')}
-              className="px-4 py-3 rounded-xl text-sm font-medium text-white border border-white/20 hover:bg-white/10 transition-colors inline-flex items-center justify-center gap-2"
-            >
-              <ShieldCheck className="w-4 h-4 text-[#F5B841]" aria-hidden="true" />
-              Admin Portal
-            </button>
+          {NAV_LINKS.map((item) => {
+            const isActive =
+              currentPage === item.page ||
+              (item.page === 'services' &&
+                (currentPage === 'service-detail' || currentPage === 'book')) ||
+              (item.page === 'concerts' &&
+                (currentPage === 'concert-seats' || currentPage === 'checkout'));
+            return (
+              <button
+                key={item.page}
+                type="button"
+                onClick={() => handleNav(item.page)}
+                className={`w-full text-left px-4 py-3 rounded-xl text-sm font-medium transition-colors flex items-center justify-between ${
+                  isActive
+                    ? 'bg-white/12 text-[#F5B841]'
+                    : 'text-white/90 hover:bg-white/8'
+                }`}
+              >
+                <span>{item.label}</span>
+                {item.page === 'my-tickets' && (
+                  <span className="text-xs text-[#F5B841] tabular-nums">{ticketsCount}</span>
+                )}
+                {item.page === 'my-bookings' && (
+                  <span className="text-xs text-white/60 tabular-nums">{bookingsCount}</span>
+                )}
+              </button>
+            );
+          })}
+          <div className="pt-3 mt-3 border-t border-white/10">
             <button
               type="button"
               onClick={() => handleNav('auth')}
-              className="btn-gold px-4 py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
+              className="w-full btn-gold px-4 py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
             >
               <User className="w-4 h-4" aria-hidden="true" />
               {userName ? userName.split(' ')[0] : 'Sign In'}

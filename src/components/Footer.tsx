@@ -62,7 +62,6 @@ export function Footer({ onNavigate, onSelectService }: FooterProps) {
                 { page: 'my-tickets' as RoutePage, label: 'My Concert Tickets' },
                 { page: 'about' as RoutePage, label: 'About MM EventNest' },
                 { page: 'contact' as RoutePage, label: 'Contact Concierge' },
-                { page: 'admin' as RoutePage, label: 'Admin Management Console' },
               ].map((link) => (
                 <li key={link.page}>
                   <button

@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   CalendarCheck2,
   LayoutDashboard,
+  LogOut,
   Menu,
   Music,
   QrCode,
@@ -35,12 +36,14 @@ interface AdminPortalProps {
   concerts: ConcertEvent[];
   tickets: TicketOrder[];
   scanLogs: ScanLogEntry[];
+  adminUsername?: string;
   onUpdateBookingStatus: (bookingId: string, status: BookingStatus) => void;
   onUpdateServicePlan: (serviceId: ServiceId, plan: ServicePlan) => void;
   onUpdateConcertPrices: (concertId: string, tierPrices: Record<SeatZone, number>) => void;
   onAddConcert: (concert: ConcertEvent) => void;
-  onVerifyTicket: (code: string) => ScanVerificationResult;
+  onVerifyTicket: (code: string) => Promise<ScanVerificationResult> | ScanVerificationResult;
   onExitAdmin: () => void;
+  onLogout: () => void;
 }
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -57,12 +60,14 @@ export function AdminPortal({
   concerts,
   tickets,
   scanLogs,
+  adminUsername,
   onUpdateBookingStatus,
   onUpdateServicePlan,
   onUpdateConcertPrices,
   onAddConcert,
   onVerifyTicket,
   onExitAdmin,
+  onLogout,
 }: AdminPortalProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -110,7 +115,12 @@ export function AdminPortal({
         </nav>
       </div>
 
-      <div className="pt-6 border-t border-white/10">
+      <div className="pt-6 border-t border-white/10 space-y-2.5">
+        {adminUsername && (
+          <p className="text-[11px] text-white/60 px-2 truncate">
+            Signed in as <span className="text-[#F5B841] font-semibold">{adminUsername}</span>
+          </p>
+        )}
         <button
           type="button"
           onClick={onExitAdmin}
@@ -118,6 +128,14 @@ export function AdminPortal({
         >
           <ArrowLeft className="w-4 h-4 text-[#F5B841]" aria-hidden="true" />
           Return to Customer Site
+        </button>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold text-white bg-[#DC2626]/20 border border-[#DC2626]/40 hover:bg-[#DC2626] transition-colors"
+        >
+          <LogOut className="w-4 h-4" aria-hidden="true" />
+          Logout
         </button>
       </div>
     </div>
@@ -165,13 +183,23 @@ export function AdminPortal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onExitAdmin}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-[#1E1B4B] border border-[#1E1B4B]/15 hover:bg-[#FAF8F5] whitespace-nowrap shrink-0"
-          >
-            Customer Storefront
-          </button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onExitAdmin}
+              className="hidden sm:inline-flex px-4 py-2 rounded-xl text-xs font-semibold text-[#1E1B4B] border border-[#1E1B4B]/15 hover:bg-[#FAF8F5] whitespace-nowrap"
+            >
+              Customer Storefront
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-[#DC2626] bg-[#DC2626]/8 border border-[#DC2626]/20 hover:bg-[#DC2626] hover:text-white transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              Logout
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">

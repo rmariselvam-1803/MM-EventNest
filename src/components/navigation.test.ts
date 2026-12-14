@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Navbar } from './Navbar.tsx';
+import { Footer } from './Footer.tsx';
+import { AdminLoginPage } from '../pages/admin/AdminLoginPage.tsx';
+import { AdminPortal } from '../pages/admin/AdminPortal.tsx';
+import { INITIAL_BOOKINGS, INITIAL_CONCERTS, INITIAL_SERVICES, INITIAL_TICKETS } from '../data/mockData.ts';
+import { getPageFromPathname, getPathForPage, isAdminRoutePath } from '../utils/routing.ts';
+
+test('Navbar renders Home first, keeps customer nav order, and has zero Admin buttons', () => {
+  const html = renderToStaticMarkup(
+    createElement(Navbar, {
+      currentPage: 'home',
+      onNavigate: () => {},
+      userName: null,
+      bookingsCount: 5,
+      ticketsCount: 2,
+    })
+  );
+
+  // Extract desktop nav text labels inside <nav aria-label="Primary navigation">...</nav>
+  const navMatch = html.match(/<nav aria-label="Primary navigation"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(navMatch, 'Primary navigation element must exist');
+  const buttonMatches = Array.from(navMatch[1].matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)).map((m) =>
+    m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  );
+
+  assert.deepEqual(buttonMatches, [
+    'Home',
+    'Services',
+    'Concerts',
+    'My Bookings (5)',
+    'My Tickets (2)',
+    'About',
+    'Contact',
+  ]);
+
+  assert.equal(/admin/i.test(html), false, 'Navbar must not contain any Admin link or button');
+});
+
+test('Footer has zero visible Admin links', () => {
+  const html = renderToStaticMarkup(
+    createElement(Footer, {
+      onNavigate: () => {},
+      onSelectService: () => {},
+    })
+  );
+
+  assert.equal(/admin/i.test(html), false, 'Footer must not expose any Admin Console link');
+  assert.ok(html.includes('About MM EventNest'));
+  assert.ok(html.includes('Contact Concierge'));
+});
+
+test('AdminLoginPage renders Username, Password, and Login button without leaked credentials', () => {
+  const html = renderToStaticMarkup(
+    createElement(AdminLoginPage, {
+      onLoginSuccess: () => {},
+      onSubmitCredentials: async () => ({ username: 'admin' }),
+      onBackToSite: () => {},
+    })
+  );
+
+  assert.ok(html.includes('Admin Login'));
+  assert.ok(html.includes('id="admin-username"'));
+  assert.ok(html.includes('id="admin-password"'));
+  assert.ok(html.includes('>Login<') || html.includes('Login</button>'));
+  assert.equal(html.includes('EventNest@2026!'), false);
+});
+
+test('AdminPortal renders admin tabs and secure Logout option', () => {
+  const html = renderToStaticMarkup(
+    createElement(AdminPortal, {
+      bookings: INITIAL_BOOKINGS,
+      services: INITIAL_SERVICES,
+      concerts: INITIAL_CONCERTS,
+      tickets: INITIAL_TICKETS,
+      scanLogs: [],
+      adminUsername: 'admin',
+      onUpdateBookingStatus: () => {},
+      onUpdateServicePlan: () => {},
+      onUpdateConcertPrices: () => {},
+      onAddConcert: () => {},
+      onVerifyTicket: () => ({ status: 'not_found' as const, message: '' }),
+      onExitAdmin: () => {},
+      onLogout: () => {},
+    })
+  );
+
+  assert.ok(html.includes('Dashboard Overview'));
+  assert.ok(html.includes('Bookings Management'));
+  assert.ok(html.includes('Services &amp; Plans'));
+  assert.ok(html.includes('Concerts &amp; Tickets'));
+  assert.ok(html.includes('QR Gate Scanner'));
+  assert.ok(html.includes('Logout'));
+});
+
+test('routing helpers map public and admin paths accurately', () => {
+  assert.equal(getPageFromPathname('/'), 'home');
+  assert.equal(getPageFromPathname('/services'), 'services');
+  assert.equal(getPageFromPathname('/about'), 'about');
+  assert.equal(getPageFromPathname('/contact'), 'contact');
+  assert.equal(getPageFromPathname('/admin'), 'admin');
+  assert.equal(getPageFromPathname('/admin/'), 'admin');
+  assert.equal(getPageFromPathname('/admin/login'), 'admin-login');
+  assert.equal(getPageFromPathname('/unknown-route'), 'home');
+  assert.equal(getPathForPage('home'), '/');
+  assert.equal(getPathForPage('admin'), '/admin');
+  assert.equal(getPathForPage('admin-login'), '/admin/login');
+  assert.equal(isAdminRoutePath('/admin'), true);
+  assert.equal(isAdminRoutePath('/admin/login'), true);
+  assert.equal(isAdminRoutePath('/services'), false);
+});
