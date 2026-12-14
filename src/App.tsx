@@ -26,6 +26,7 @@ import {
 import type { ScanVerificationResult } from './utils/bookingLogic';
 import {
   AdminUnauthorizedError,
+  BackendUnavailableError,
   cancelCustomerBooking,
   createAdminConcert,
   createCustomerBooking,
@@ -253,13 +254,20 @@ export default function App() {
     fetchStorefront()
       .then((data) => {
         if (cancelled) return;
-        setServices(data.services);
-        setConcerts(data.concerts);
-        setBookings(data.bookings);
-        setTickets(data.tickets);
+        if (
+          Array.isArray(data.services) &&
+          Array.isArray(data.concerts) &&
+          Array.isArray(data.bookings) &&
+          Array.isArray(data.tickets)
+        ) {
+          setServices(data.services);
+          setConcerts(data.concerts);
+          setBookings(data.bookings);
+          setTickets(data.tickets);
+        }
       })
       .catch(() => {
-        // Fallback smoothly to initial state if offline
+        // Fallback smoothly to initial state if offline or static hosting
       });
     return () => {
       cancelled = true;
@@ -375,6 +383,13 @@ export default function App() {
       setBookings((prev) => prev.map((b) => (b.id === bookingId ? booking : b)));
       addToast('warning', 'Booking Cancelled', `Reservation ${bookingId} marked as cancelled.`);
     } catch (err) {
+      if (err instanceof BackendUnavailableError) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === bookingId ? { ...b, status: 'cancelled' } : b))
+        );
+        addToast('warning', 'Booking Cancelled', `Reservation ${bookingId} marked as cancelled.`);
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Could not cancel booking.';
       addToast('error', 'Cancellation Failed', message);
     }
@@ -426,6 +441,29 @@ export default function App() {
       );
       navigateTo('my-tickets');
     } catch (err) {
+      if (err instanceof BackendUnavailableError) {
+        setTickets((prev) => [order, ...prev]);
+        setConcerts((prev) =>
+          prev.map((c) => {
+            if (c.id !== order.concertId) return c;
+            const bookedNow = new Set(order.seatIds);
+            return {
+              ...c,
+              seats: c.seats.map((s) =>
+                bookedNow.has(s.id) ? { ...s, status: 'booked' as const } : s
+              ),
+            };
+          })
+        );
+        setSelectedSeatIds([]);
+        addToast(
+          'success',
+          'Concert Tickets Issued',
+          `Pass ${order.ticketCode} for seats ${order.seatIds.join(', ')} is ready.`
+        );
+        navigateTo('my-tickets');
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Unable to complete purchase.';
       addToast('error', 'Ticket Purchase Failed', message);
     }

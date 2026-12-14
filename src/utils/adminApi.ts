@@ -18,6 +18,13 @@ export class AdminUnauthorizedError extends Error {
   }
 }
 
+export class BackendUnavailableError extends Error {
+  constructor(message = 'Backend server is not connected on this hosting environment.') {
+    super(message);
+    this.name = 'BackendUnavailableError';
+  }
+}
+
 export interface StorefrontPayload {
   services: ServiceItem[];
   concerts: ConcertEvent[];
@@ -35,14 +42,24 @@ export interface AdminSessionPayload {
 }
 
 async function parseJsonResponse<T>(res: Response): Promise<T> {
-  const data = await res.json().catch(() => ({}));
+  const rawText = await res.text();
+  let data: Record<string, unknown> | null = null;
+  try {
+    data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
+  } catch {
+    data = null;
+  }
+
   if (res.status === 401) {
     throw new AdminUnauthorizedError(
       typeof data?.error === 'string' ? data.error : 'Authentication required.'
     );
   }
+  if (!data || typeof data !== 'object') {
+    throw new BackendUnavailableError();
+  }
   if (!res.ok) {
-    throw new Error(typeof data?.error === 'string' ? data.error : 'Request failed.');
+    throw new Error(typeof data.error === 'string' ? data.error : 'Request failed.');
   }
   return data as T;
 }
@@ -103,13 +120,27 @@ export async function loginAdmin(
     credentials: 'include',
     body: JSON.stringify({ username, password }),
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(
-      typeof data?.error === 'string' ? data.error : 'Invalid username or password.'
+  const rawText = await res.text();
+  let data: Record<string, unknown> | null = null;
+  try {
+    data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
+  } catch {
+    data = null;
+  }
+  if (!data || typeof data !== 'object') {
+    throw new BackendUnavailableError(
+      'Admin login requires the backend server (not available on static-only hosting).'
     );
   }
-  return data as AdminSessionPayload;
+  if (!res.ok) {
+    throw new Error(
+      typeof data.error === 'string' ? data.error : 'Invalid username or password.'
+    );
+  }
+  if (data.authenticated !== true) {
+    throw new Error('Authentication failed.');
+  }
+  return data as unknown as AdminSessionPayload;
 }
 
 export async function logoutAdmin(): Promise<void> {
