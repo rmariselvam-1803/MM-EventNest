@@ -12,7 +12,7 @@ import type { ScanVerificationResult } from '../../utils/bookingLogic';
 interface AdminQRScannerProps {
   tickets: TicketOrder[];
   scanLogs: ScanLogEntry[];
-  onVerifyTicket: (code: string) => ScanVerificationResult;
+  onVerifyTicket: (code: string) => Promise<ScanVerificationResult> | ScanVerificationResult;
 }
 
 export function AdminQRScanner({
@@ -22,16 +22,23 @@ export function AdminQRScanner({
 }: AdminQRScannerProps) {
   const [codeInput, setCodeInput] = useState('');
   const [lastResult, setLastResult] = useState<ScanVerificationResult | null>(null);
+  const [isVerifying, setIsVerifying] = useState(false);
 
-  const runScan = (code: string) => {
-    const res = onVerifyTicket(code);
-    setLastResult(res);
+  const runScan = async (code: string) => {
+    if (isVerifying) return;
+    setIsVerifying(true);
     setCodeInput(code);
+    try {
+      const res = await onVerifyTicket(code);
+      setLastResult(res);
+    } finally {
+      setIsVerifying(false);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    runScan(codeInput);
+    void runScan(codeInput);
   };
 
   return (
@@ -79,10 +86,11 @@ export function AdminQRScanner({
             />
             <button
               type="submit"
-              className="btn-gold px-6 py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              disabled={isVerifying}
+              className="btn-gold px-6 py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-60"
             >
               <ScanLine className="w-4 h-4" aria-hidden="true" />
-              Scan &amp; Verify
+              {isVerifying ? 'Verifying…' : 'Scan & Verify'}
             </button>
           </form>
 
@@ -96,7 +104,8 @@ export function AdminQRScanner({
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => runScan(t.ticketCode)}
+                  disabled={isVerifying}
+                  onClick={() => void runScan(t.ticketCode)}
                   className={`px-3 py-2 rounded-xl text-xs font-mono font-semibold border ${
                     t.scanned
                       ? 'bg-[#DC2626]/10 border-[#DC2626]/30 text-[#DC2626] hover:bg-[#DC2626]/18'

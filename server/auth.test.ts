@@ -1,0 +1,286 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { PassThrough } from 'node:stream';
+import type { Express } from 'express';
+import {
+  AdminAuthManager,
+  SESSION_COOKIE_NAME,
+  constantTimeEqualString,
+  hashPassword,
+  verifyPassword,
+} from './auth.ts';
+import { EventNestStore } from './store.ts';
+import { createServerApp } from '../server.ts';
+
+interface InProcessResponse {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+  json: <T = unknown>() => T;
+}
+
+async function invokeExpress(
+  app: Express,
+  method: string,
+  urlPath: string,
+  options: { headers?: Record<string, string>; body?: unknown } = {}
+): Promise<InProcessResponse> {
+  const socket = new PassThrough();
+  Object.assign(socket, {
+    remoteAddress: '127.0.0.1',
+    encrypted: false,
+    writable: true,
+    destroyed: false,
+  });
+
+  const req = new http.IncomingMessage(socket as never);
+  req.method = method.toUpperCase();
+  req.url = urlPath;
+  req.headers = {
+    host: '127.0.0.1:3000',
+    ...Object.fromEntries(
+      Object.entries(options.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])
+    ),
+  };
+
+  if (options.body !== undefined) {
+    const raw = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+    const buf = Buffer.from(raw, 'utf8');
+    req.headers['content-type'] = req.headers['content-type'] ?? 'application/json';
+    req.headers['content-length'] = String(buf.length);
+    req.push(buf);
+  }
+  req.push(null);
+
+  const res = new http.ServerResponse(req);
+  const chunks: Buffer[] = [];
+
+  const origWrite = res.write.bind(res);
+  const origEnd = res.end.bind(res);
+
+  return await new Promise<InProcessResponse>((resolve, reject) => {
+    res.write = ((chunk: unknown, ...rest: unknown[]) => {
+      if (chunk) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      }
+      if (typeof rest[rest.length - 1] === 'function') {
+        (rest[rest.length - 1] as () => void)();
+      }
+      return true;
+    }) as typeof origWrite;
+
+    res.end = ((chunk?: unknown, ...rest: unknown[]) => {
+      if (chunk && typeof chunk !== 'function') {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      }
+      if (typeof rest[rest.length - 1] === 'function') {
+        (rest[rest.length - 1] as () => void)();
+      }
+      res.finished = true;
+      const bodyStr = Buffer.concat(chunks).toString('utf8');
+      const rawHeaders = res.getHeaders();
+      const normalizedHeaders: Record<string, string | string[] | undefined> = {};
+      for (const [k, v] of Object.entries(rawHeaders)) {
+        if (Array.isArray(v)) {
+          normalizedHeaders[k.toLowerCase()] = v.map(String);
+        } else if (v !== undefined) {
+          normalizedHeaders[k.toLowerCase()] = String(v);
+        }
+      }
+      resolve({
+        status: res.statusCode,
+        headers: normalizedHeaders,
+        body: bodyStr,
+        json: <T = unknown>() => JSON.parse(bodyStr) as T,
+      });
+      return res;
+    }) as typeof origEnd;
+
+    res.on('error', reject);
+    app(req, res);
+  });
+}
+
+function createTestAuthManager(): AdminAuthManager {
+  const passwordHash = hashPassword('SuperSecret#99');
+  return new AdminAuthManager({
+    username: 'eventadmin',
+    passwordHash,
+    sessionSecret: 'test-session-secret-with-plenty-of-entropy-12345',
+    isConfigured: true,
+  });
+}
+
+test('hashPassword and verifyPassword validate scrypt hashes safely', () => {
+  const hash = hashPassword('LuxuryEvents@2026');
+  assert.ok(hash.startsWith('scrypt$'));
+  assert.equal(verifyPassword('LuxuryEvents@2026', hash), true);
+  assert.equal(verifyPassword('wrong-password', hash), false);
+  assert.equal(verifyPassword('LuxuryEvents@2026', 'invalid-format'), false);
+  assert.equal(constantTimeEqualString('admin', 'admin'), true);
+  assert.equal(constantTimeEqualString('admin', 'admin2'), false);
+});
+
+test('AdminAuthManager fails closed when not configured', () => {
+  const unconfigured = new AdminAuthManager({
+    username: '',
+    passwordHash: '',
+    sessionSecret: 'secret-secret-secret',
+    isConfigured: false,
+  });
+  const res = unconfigured.verifyCredentials('admin', 'anything');
+  assert.deepEqual(res, { ok: false, reason: 'not_configured' });
+});
+
+test('AdminAuthManager validates credentials, creates/verifies/destroys sessions, and rejects tampered tokens', () => {
+  const auth = createTestAuthManager();
+
+  assert.deepEqual(auth.verifyCredentials('eventadmin', 'wrong'), { ok: false, reason: 'invalid' });
+  assert.deepEqual(auth.verifyCredentials('other', 'SuperSecret#99'), { ok: false, reason: 'invalid' });
+  assert.deepEqual(auth.verifyCredentials(' eventadmin ', 'SuperSecret#99'), {
+    ok: true,
+    username: 'eventadmin',
+  });
+
+  const now = 1_700_000_000_000;
+  const { token, session } = auth.createSession('eventadmin', now);
+  assert.equal(auth.verifySessionToken(token, now + 1000)?.username, 'eventadmin');
+
+  // Tamper signature
+  const tampered = `${session.id}.${'0'.repeat(64)}`;
+  assert.equal(auth.verifySessionToken(tampered, now + 1000), null);
+
+  // Expired
+  assert.equal(auth.verifySessionToken(token, session.expiresAt + 1), null);
+
+  // Destroyed
+  const second = auth.createSession('eventadmin', now);
+  auth.destroySessionToken(second.token);
+  assert.equal(auth.verifySessionToken(second.token, now + 1000), null);
+});
+
+test('AdminAuthManager enforces rate limit after repeated failed logins', () => {
+  const auth = createTestAuthManager();
+  const ip = '10.0.0.42';
+  const start = 1_700_000_000_000;
+
+  for (let i = 0; i < 5; i++) {
+    assert.equal(auth.checkRateLimit(ip, start).allowed, true);
+    auth.recordLoginFailure(ip, start);
+  }
+  const blocked = auth.checkRateLimit(ip, start + 1000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds > 0);
+
+  // Window reset
+  assert.equal(auth.checkRateLimit(ip, start + 16 * 60 * 1000).allowed, true);
+});
+
+test('Express backend enforces /admin redirect, session cookies, API auth, and logout revocation', async () => {
+  const auth = createTestAuthManager();
+  const store = new EventNestStore();
+  const app = await createServerApp({
+    authManager: auth,
+    store,
+    enableVite: false,
+    isProduction: false,
+  });
+
+  // Add simple fallback for /admin/login in test mode where Vite/dist isn't mounted
+  app.get('/admin/login', (_req, res) => {
+    res.status(200).send('admin-login-page');
+  });
+
+  // 1. Unauthenticated GET /admin -> 302 redirect to /admin/login
+  const adminRedirect = await invokeExpress(app, 'GET', '/admin');
+  assert.equal(adminRedirect.status, 302);
+  assert.equal(adminRedirect.headers.location, '/admin/login');
+  assert.match(String(adminRedirect.headers['cache-control'] || ''), /no-store/);
+
+  // 2. Unauthenticated GET /admin/bookings -> 302 redirect to /admin/login
+  const subAdminRedirect = await invokeExpress(app, 'GET', '/admin/bookings');
+  assert.equal(subAdminRedirect.status, 302);
+  assert.equal(subAdminRedirect.headers.location, '/admin/login');
+
+  // 3. Unauthenticated admin API routes return 401
+  const unauthDash = await invokeExpress(app, 'GET', '/api/admin/dashboard');
+  assert.equal(unauthDash.status, 401);
+
+  const unauthMutate = await invokeExpress(app, 'PATCH', '/api/admin/bookings/MMB-2026-4118/status', {
+    body: { status: 'confirmed' },
+  });
+  assert.equal(unauthMutate.status, 401);
+
+  // 4. Session check reports false initially
+  const initialSession = await invokeExpress(app, 'GET', '/api/admin/session');
+  assert.deepEqual(initialSession.json(), { authenticated: false });
+
+  // 5. Invalid login fails with 401 and no session cookie
+  const badLogin = await invokeExpress(app, 'POST', '/api/admin/login', {
+    body: { username: 'eventadmin', password: 'wrong' },
+  });
+  assert.equal(badLogin.status, 401);
+  assert.equal(badLogin.headers['set-cookie'], undefined);
+
+  // 6. Valid login succeeds and sets HttpOnly SameSite=Lax cookie
+  const goodLogin = await invokeExpress(app, 'POST', '/api/admin/login', {
+    body: { username: 'eventadmin', password: 'SuperSecret#99' },
+  });
+  assert.equal(goodLogin.status, 200);
+  const rawSetCookie = goodLogin.headers['set-cookie'];
+  const setCookie = Array.isArray(rawSetCookie) ? rawSetCookie[0] : rawSetCookie || '';
+  assert.ok(setCookie.includes(`${SESSION_COOKIE_NAME}=`));
+  assert.ok(setCookie.includes('HttpOnly'));
+  assert.ok(setCookie.includes('SameSite=Lax'));
+  const cookiePair = setCookie.split(';')[0];
+
+  // 7. Authenticated session check & /admin/login redirects to /admin
+  const authSession = await invokeExpress(app, 'GET', '/api/admin/session', {
+    headers: { Cookie: cookiePair },
+  });
+  assert.deepEqual(authSession.json(), { authenticated: true, username: 'eventadmin' });
+
+  const loginRedirectWhenAuthed = await invokeExpress(app, 'GET', '/admin/login', {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(loginRedirectWhenAuthed.status, 302);
+  assert.equal(loginRedirectWhenAuthed.headers.location, '/admin');
+
+  // 8. Authenticated dashboard & booking status mutation work
+  const dashRes = await invokeExpress(app, 'GET', '/api/admin/dashboard', {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(dashRes.status, 200);
+  const dashData = dashRes.json<{ bookings: unknown[] }>();
+  assert.ok(Array.isArray(dashData.bookings) && dashData.bookings.length > 0);
+
+  const mutateRes = await invokeExpress(app, 'PATCH', '/api/admin/bookings/MMB-2026-4118/status', {
+    headers: { Cookie: cookiePair },
+    body: { status: 'confirmed' },
+  });
+  assert.equal(mutateRes.status, 200);
+  const mutated = mutateRes.json<{ booking: { status: string } }>();
+  assert.equal(mutated.booking.status, 'confirmed');
+
+  // 9. Logout destroys server session and clears cookie; replaying old cookie fails
+  const logoutRes = await invokeExpress(app, 'POST', '/api/admin/logout', {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(logoutRes.status, 200);
+  const logoutCookie = Array.isArray(logoutRes.headers['set-cookie'])
+    ? logoutRes.headers['set-cookie'][0]
+    : logoutRes.headers['set-cookie'] || '';
+  assert.match(logoutCookie, /Max-Age=0/);
+
+  const replayDash = await invokeExpress(app, 'GET', '/api/admin/dashboard', {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(replayDash.status, 401);
+
+  const replayAdminRoute = await invokeExpress(app, 'GET', '/admin', {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(replayAdminRoute.status, 302);
+  assert.equal(replayAdminRoute.headers.location, '/admin/login');
+});

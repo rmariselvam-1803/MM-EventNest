@@ -1,0 +1,328 @@
+import dotenv from 'dotenv';
+import express, { type Express, type Request, type Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  AdminAuthManager,
+  SESSION_COOKIE_NAME,
+  loadAdminAuthConfig,
+  parseCookies,
+  verifySameOrigin,
+  type AdminAuthRequest,
+} from './server/auth.ts';
+import { EventNestStore } from './server/store.ts';
+import type { BookingStatus, SeatZone, ServiceId } from './src/types.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+dotenv.config({ path: path.resolve(__dirname, '.env') });
+
+export interface ServerOptions {
+  authManager?: AdminAuthManager;
+  store?: EventNestStore;
+  enableVite?: boolean;
+  isProduction?: boolean;
+}
+
+function getClientIp(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+export async function createServerApp(options: ServerOptions = {}): Promise<Express> {
+  const app = express();
+  const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
+  const store = options.store ?? new EventNestStore();
+  const isProd =
+    options.isProduction ??
+    (process.env.NODE_ENV === 'production' || process.argv.includes('--prod'));
+  const enableVite = options.enableVite ?? !isProd;
+
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    next();
+  });
+
+  app.use(express.json({ limit: '1mb' }));
+
+  // Health & Public Storefront APIs
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.get('/api/storefront', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(store.getPublicStorefront());
+  });
+
+  app.post('/api/bookings', (req, res) => {
+    const result = store.addBooking(req.body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ booking: result.booking });
+  });
+
+  app.post('/api/bookings/:id/cancel', (req, res) => {
+    const result = store.cancelCustomerBooking(req.params.id);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.json({ booking: result.booking });
+  });
+
+  app.post('/api/tickets', (req, res) => {
+    const result = store.addTicketOrder(req.body);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ order: result.order, concert: result.concert });
+  });
+
+  // Admin Authentication Endpoints
+  app.get('/api/admin/session', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const session = auth.getSessionFromRequest(req);
+    if (!session) {
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      username: session.username,
+    });
+  });
+
+  app.post('/api/admin/login', verifySameOrigin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+
+    if (!auth.isConfigured) {
+      res.status(503).json({
+        error: 'Admin credentials are not configured on the server.',
+      });
+      return;
+    }
+
+    const clientIp = getClientIp(req);
+    const rateCheck = auth.checkRateLimit(clientIp);
+    if (!rateCheck.allowed) {
+      res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many failed login attempts. Please wait ${Math.ceil(
+          rateCheck.retryAfterSeconds / 60
+        )} minute(s) before trying again.`,
+      });
+      return;
+    }
+
+    const username = typeof req.body?.username === 'string' ? req.body.username : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!username.trim() || !password) {
+      res.status(400).json({ error: 'Please enter both username and password.' });
+      return;
+    }
+
+    const verification = auth.verifyCredentials(username, password);
+    if (!verification.ok) {
+      auth.recordLoginFailure(clientIp);
+      res.status(401).json({ error: 'Invalid username or password.' });
+      return;
+    }
+
+    auth.clearLoginFailures(clientIp);
+    const { token, session } = auth.createSession(verification.username);
+    auth.setSessionCookie(res, token, req);
+    res.json({
+      authenticated: true,
+      username: session.username,
+    });
+  });
+
+  app.post('/api/admin/logout', verifySameOrigin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const cookies = parseCookies(req.headers.cookie);
+    auth.destroySessionToken(cookies[SESSION_COOKIE_NAME]);
+    auth.clearSessionCookie(res, req);
+    res.json({ authenticated: false });
+  });
+
+  // Protected Admin Data & Action APIs
+  app.get('/api/admin/dashboard', auth.requireAdminAuth, (_req: AdminAuthRequest, res: Response) => {
+    res.json(store.getAdminDashboard());
+  });
+
+  app.patch(
+    '/api/admin/bookings/:id/status',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const status = req.body?.status as BookingStatus | undefined;
+      if (status !== 'confirmed' && status !== 'cancelled' && status !== 'pending') {
+        res.status(400).json({ error: 'Invalid booking status.' });
+        return;
+      }
+      const updated = store.updateBookingStatus(req.params.id, status);
+      if (!updated) {
+        res.status(404).json({ error: 'Booking not found.' });
+        return;
+      }
+      res.json({ booking: updated });
+    }
+  );
+
+  app.patch(
+    '/api/admin/services/:serviceId/plans/:planId',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const serviceId = req.params.serviceId as ServiceId;
+      const planId = req.params.planId;
+      const updated = store.updateServicePlan(serviceId, planId, {
+        price: req.body?.price,
+        description: req.body?.description,
+        isPopular: req.body?.isPopular,
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Service or plan not found.' });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+
+  app.patch(
+    '/api/admin/concerts/:concertId/prices',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const tierPrices = req.body?.tierPrices as Record<SeatZone, number> | undefined;
+      if (!tierPrices) {
+        res.status(400).json({ error: 'Missing tierPrices payload.' });
+        return;
+      }
+      const updated = store.updateConcertPrices(req.params.concertId, tierPrices);
+      if (!updated) {
+        res.status(404).json({ error: 'Concert not found.' });
+        return;
+      }
+      res.json({ concert: updated });
+    }
+  );
+
+  app.post(
+    '/api/admin/concerts',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const created = store.addConcert(req.body);
+      if (!created) {
+        res.status(400).json({ error: 'Concert title, artist, and venue are required.' });
+        return;
+      }
+      res.status(201).json({ concert: created });
+    }
+  );
+
+  app.post(
+    '/api/admin/tickets/verify',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const code = typeof req.body?.code === 'string' ? req.body.code : '';
+      const outcome = store.verifyAndScanTicket(code);
+      res.json(outcome);
+    }
+  );
+
+  // Reject any unknown /api/* requests cleanly
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // Server-side route guard for /admin and /admin/*
+  app.use('/admin', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
+    const session = auth.getSessionFromRequest(req);
+    const subPath = req.path.replace(/\/+$/, '') || '/';
+
+    if (subPath === '/login') {
+      if (session && (req.method === 'GET' || req.method === 'HEAD')) {
+        res.redirect(302, '/admin');
+        return;
+      }
+      next();
+      return;
+    }
+
+    if (!session) {
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        res.redirect(302, '/admin/login');
+        return;
+      }
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+
+    next();
+  });
+
+  if (enableVite) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      root: __dirname,
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    const indexHtml = path.join(distDir, 'index.html');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir, { index: false }));
+      app.get('*', (_req, res) => {
+        res.sendFile(indexHtml);
+      });
+    } else {
+      app.get('*', (_req, res) => {
+        res.status(503).send('Application build not found. Run npm run build first.');
+      });
+    }
+  }
+
+  return app;
+}
+
+const isMainEntry =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainEntry) {
+  const port = Number(process.env.PORT) || 3000;
+  const host = process.env.HOST || '0.0.0.0';
+
+  createServerApp()
+    .then((app) => {
+      app.listen(port, host, () => {
+        console.log(`MM EventNest server running at http://localhost:${port}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start MM EventNest server:', err);
+      process.exit(1);
+    });
+}
