@@ -13,11 +13,11 @@ interface NavbarProps {
 
 const NAV_LINKS: { label: string; page: RoutePage }[] = [
   { label: 'Home', page: 'home' },
-  { label: 'Services', page: 'services' },
+  { label: 'About', page: 'about' },
   { label: 'Concerts', page: 'concerts' },
   { label: 'My Bookings', page: 'my-bookings' },
   { label: 'My Tickets', page: 'my-tickets' },
-  { label: 'About', page: 'about' },
+  { label: 'Services', page: 'services' },
   { label: 'Contact', page: 'contact' },
 ];
 

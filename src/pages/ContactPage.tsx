@@ -89,56 +89,6 @@ export function ContactPage({
             production briefing.
           </p>
         </div>
-
-        {/* Office Location Map */}
-        <div className="bg-white rounded-3xl overflow-hidden luxury-shadow border border-[#1E1B4B]/8">
-          <div className="p-6 sm:p-7 border-b border-[#1E1B4B]/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold text-[#4C1D95]">
-                {officeLocation.isLive ? 'Live Office Pin' : 'Studio Location'}
-              </p>
-              <h2 className="font-serif text-2xl font-bold text-[#1E1B4B] mt-0.5">
-                Where Our Office Is Located
-              </h2>
-              <p className="text-xs sm:text-sm text-[#64748B] mt-1">
-                {officeLocation.address}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {onDetectLiveLocation && (
-                <button
-                  type="button"
-                  onClick={onDetectLiveLocation}
-                  disabled={locationStatus === 'locating'}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-[#1E1B4B] border border-[#1E1B4B]/15 hover:bg-[#FAF8F5] transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"
-                >
-                  <LocateFixed className="w-4 h-4 text-[#4C1D95]" aria-hidden="true" />
-                  {locationStatus === 'locating' ? 'Locating…' : 'Update Live Location'}
-                </button>
-              )}
-              <a
-                href={mapLinkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-gold px-4 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                Open in Google Maps
-                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-              </a>
-            </div>
-          </div>
-
-          <div className="w-full h-[340px] sm:h-[420px] bg-[#FAF8F5]">
-            <iframe
-              title="MM EventNest Office Location Map"
-              src={mapEmbedUrl}
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              className="w-full h-full border-0"
-              allowFullScreen
-            />
-          </div>
-        </div>
       </section>
 
       <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 space-y-10">

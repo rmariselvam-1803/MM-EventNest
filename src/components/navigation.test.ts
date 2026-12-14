@@ -31,11 +31,11 @@ test('Navbar renders Home first, keeps customer nav order, and has zero Admin bu
 
   assert.deepEqual(buttonMatches, [
     'Home',
-    'Services',
+    'About',
     'Concerts',
     'My Bookings (5)',
     'My Tickets (2)',
-    'About',
+    'Services',
     'Contact',
   ]);
 
@@ -70,6 +70,8 @@ test('ContactPage and FloatingWhatsApp render updated contact details and office
   assert.ok(contactHtml.includes('MM EventNest Office Location Map'));
   assert.ok(contactHtml.includes('maps.google.com/maps'));
   assert.ok(contactHtml.includes('Use My Live Location'));
+  const iframeCount = (contactHtml.match(/<iframe\b/g) || []).length;
+  assert.equal(iframeCount, 1, 'ContactPage should render exactly one office location map');
 
   const waHtml = renderToStaticMarkup(
     createElement(FloatingWhatsApp, {
