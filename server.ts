@@ -35,6 +35,49 @@ function getClientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
+async function resolvePlaceImage(
+  placeName: string,
+  uploadsDir: string
+): Promise<string | undefined> {
+  const cleanName = placeName.trim();
+  if (!cleanName) return undefined;
+  try {
+    const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+      cleanName
+    )}`;
+    const summaryRes = await fetch(summaryUrl, {
+      headers: { 'User-Agent': 'MMEventNest/1.0' },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!summaryRes.ok) return undefined;
+    const summary = (await summaryRes.json()) as {
+      thumbnail?: { source?: string };
+      originalimage?: { source?: string };
+    };
+    const imgUrl = summary.thumbnail?.source || summary.originalimage?.source;
+    if (!imgUrl) return undefined;
+
+    const imgRes = await fetch(imgUrl, {
+      headers: { 'User-Agent': 'MMEventNest/1.0' },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!imgRes.ok) return imgUrl;
+    const contentType = imgRes.headers.get('content-type') || '';
+    const ext = contentType.includes('png')
+      ? 'png'
+      : contentType.includes('webp')
+      ? 'webp'
+      : 'jpg';
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (buf.length === 0 || buf.length > 5 * 1024 * 1024) return imgUrl;
+    const filename = `dest-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+    fs.writeFileSync(path.join(uploadsDir, filename), buf);
+    return `/uploads/${filename}`;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function createServerApp(options: ServerOptions = {}): Promise<Express> {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
@@ -411,8 +454,15 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     '/api/admin/travel/destinations',
     auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
-      const result = store.addDestination(req.body);
+    async (req: AdminAuthRequest, res: Response) => {
+      const payload = { ...(req.body ?? {}) };
+      if (!String(payload.image || '').trim() && typeof payload.name === 'string') {
+        const fetchedImage = await resolvePlaceImage(payload.name, uploadsDir);
+        if (fetchedImage) {
+          payload.image = fetchedImage;
+        }
+      }
+      const result = store.addDestination(payload);
       if (!result.ok) {
         res.status(result.statusCode).json({ error: result.error });
         return;
