@@ -4,6 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Navbar } from './Navbar.tsx';
 import { Footer } from './Footer.tsx';
+import { FloatingWhatsApp } from './FloatingWhatsApp.tsx';
+import { ContactPage } from '../pages/ContactPage.tsx';
 import { AdminLoginPage } from '../pages/admin/AdminLoginPage.tsx';
 import { AdminPortal } from '../pages/admin/AdminPortal.tsx';
 import { INITIAL_BOOKINGS, INITIAL_CONCERTS, INITIAL_SERVICES, INITIAL_TICKETS } from '../data/mockData.ts';
@@ -51,6 +53,30 @@ test('Footer has zero visible Admin links', () => {
   assert.equal(/admin/i.test(html), false, 'Footer must not expose any Admin Console link');
   assert.ok(html.includes('About MM EventNest'));
   assert.ok(html.includes('Contact Concierge'));
+  assert.ok(html.includes('8270365531'));
+  assert.ok(html.includes('rmariselvam1803@gmail.com'));
+});
+
+test('ContactPage and FloatingWhatsApp render updated contact details and office map', () => {
+  const contactHtml = renderToStaticMarkup(
+    createElement(ContactPage, {
+      onSendInquiry: () => {},
+      onDetectLiveLocation: () => {},
+    })
+  );
+  assert.ok(contactHtml.includes('8270365531'));
+  assert.ok(contactHtml.includes('rmariselvam1803@gmail.com'));
+  assert.ok(contactHtml.includes('Where Our Office Is Located'));
+  assert.ok(contactHtml.includes('MM EventNest Office Location Map'));
+  assert.ok(contactHtml.includes('maps.google.com/maps'));
+  assert.ok(contactHtml.includes('Use My Live Location'));
+
+  const waHtml = renderToStaticMarkup(
+    createElement(FloatingWhatsApp, {
+      onSendQuickMessage: () => {},
+    })
+  );
+  assert.ok(waHtml.includes('WhatsApp'));
 });
 
 test('AdminLoginPage renders Username, Password, and Login button without leaked credentials', () => {

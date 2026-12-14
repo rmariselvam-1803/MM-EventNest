@@ -1,13 +1,23 @@
 import { Mail, MapPin, Phone } from 'lucide-react';
 import type { RoutePage, ServiceId } from '../types';
+import {
+  DEFAULT_OFFICE_LOCATION,
+  OFFICE_CONTACT,
+  type OfficeLocation,
+} from '../utils/contactInfo';
 import { BrandLogo } from './BrandLogo';
 
 interface FooterProps {
   onNavigate: (page: RoutePage) => void;
   onSelectService: (serviceId: ServiceId) => void;
+  officeLocation?: OfficeLocation;
 }
 
-export function Footer({ onNavigate, onSelectService }: FooterProps) {
+export function Footer({
+  onNavigate,
+  onSelectService,
+  officeLocation = DEFAULT_OFFICE_LOCATION,
+}: FooterProps) {
   return (
     <footer className="bg-[#1E1B4B] text-white/80 border-t border-white/10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
@@ -84,15 +94,25 @@ export function Footer({ onNavigate, onSelectService }: FooterProps) {
             <ul className="space-y-3 text-sm text-white/75">
               <li className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-[#F5B841] mt-0.5 shrink-0" aria-hidden="true" />
-                <span>24 Khader Nawaz Khan Road, Nungambakkam, Chennai 600006</span>
+                <span>{officeLocation.address}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Phone className="w-4 h-4 text-[#F5B841] shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">+91 98400 77889</span>
+                <a
+                  href={OFFICE_CONTACT.phoneHref}
+                  className="tabular-nums hover:text-[#F5B841] transition-colors"
+                >
+                  {OFFICE_CONTACT.phoneDisplay}
+                </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-[#F5B841] shrink-0" aria-hidden="true" />
-                <span>concierge@mmeventnest.in</span>
+                <a
+                  href={OFFICE_CONTACT.emailHref}
+                  className="hover:text-[#F5B841] transition-colors break-all"
+                >
+                  {OFFICE_CONTACT.email}
+                </a>
               </li>
             </ul>
           </div>

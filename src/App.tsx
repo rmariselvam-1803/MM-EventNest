@@ -41,6 +41,11 @@ import {
   verifyAdminTicket,
 } from './utils/adminApi';
 import { getPageFromPathname, getPathForPage, normalizePathname } from './utils/routing';
+import {
+  DEFAULT_OFFICE_LOCATION,
+  reverseGeocodeCoordinates,
+  type OfficeLocation,
+} from './utils/contactInfo';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
@@ -98,6 +103,56 @@ export default function App() {
   });
   const [selectedConcertId, setSelectedConcertId] = useState<string>(INITIAL_CONCERTS[0].id);
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
+  const [officeLocation, setOfficeLocation] = useState<OfficeLocation>(DEFAULT_OFFICE_LOCATION);
+  const [locationStatus, setLocationStatus] = useState<'idle' | 'locating' | 'live' | 'error'>('idle');
+  const [locationError, setLocationError] = useState('');
+
+  const detectLiveLocation = useCallback(() => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setLocationStatus('error');
+      setLocationError('Live location is not supported by this browser.');
+      return;
+    }
+
+    setLocationStatus('locating');
+    setLocationError('');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        const resolvedAddress = await reverseGeocodeCoordinates(latitude, longitude);
+        setOfficeLocation({
+          label: 'MM EventNest Office (Live Location)',
+          address: resolvedAddress,
+          latitude,
+          longitude,
+          isLive: true,
+        });
+        setLocationStatus('live');
+        setLocationError('');
+      },
+      (err) => {
+        setLocationStatus('error');
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationError('Location permission denied — showing default office location.');
+        } else {
+          setLocationError('Unable to detect live location — showing default office location.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return;
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((perm) => {
+        if (perm.state === 'granted') {
+          detectLiveLocation();
+        }
+      })
+      .catch(() => {});
+  }, [detectLiveLocation]);
 
   const addToast = useCallback(
     (type: ToastMessage['type'], title: string, description?: string) => {
@@ -654,6 +709,10 @@ export default function App() {
 
             {currentPage === 'contact' && (
               <ContactPage
+                officeLocation={officeLocation}
+                locationStatus={locationStatus}
+                locationError={locationError}
+                onDetectLiveLocation={detectLiveLocation}
                 onSendInquiry={(name, topic) =>
                   addToast(
                     'success',
@@ -670,6 +729,7 @@ export default function App() {
       <Footer
         onNavigate={(page) => navigateTo(page)}
         onSelectService={handleSelectService}
+        officeLocation={officeLocation}
       />
 
       <FloatingWhatsApp

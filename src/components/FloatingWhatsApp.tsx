@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { MessageCircle, X, Send } from 'lucide-react';
+import { OFFICE_CONTACT } from '../utils/contactInfo';
 
 interface FloatingWhatsAppProps {
   onSendQuickMessage: (msg: string) => void;
@@ -37,7 +38,7 @@ export function FloatingWhatsApp({ onSendQuickMessage }: FloatingWhatsAppProps) 
           </div>
           <div className="p-4 bg-[#FAF8F5] space-y-3">
             <div className="rounded-2xl bg-white p-3 text-xs text-[#1E293B] border border-[#1E1B4B]/8 leading-relaxed">
-              Hello! Planning a wedding, trip, concert, or gala? Message our MM EventNest concierge directly on WhatsApp (+91 98400 77889).
+              Hello! Planning a wedding, trip, concert, or gala? Message our MM EventNest concierge directly on WhatsApp ({OFFICE_CONTACT.phoneDisplay}).
             </div>
             <form onSubmit={handleSubmit} className="flex items-center gap-2">
               <label htmlFor="wa-concierge-input" className="sr-only">
