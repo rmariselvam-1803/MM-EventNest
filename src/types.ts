@@ -14,7 +14,19 @@ export type AdminTab =
   | 'bookings'
   | 'services'
   | 'concerts'
-  | 'scanner';
+  | 'scanner'
+  | 'inquiries';
+
+export interface ContactInquiry {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  topic: string;
+  message: string;
+  status: 'new' | 'resolved';
+  createdAt: string;
+}
 
 export type RoutePage =
   | 'home'
