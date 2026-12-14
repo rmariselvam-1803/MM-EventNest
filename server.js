@@ -1,8 +1,9 @@
 // server.ts
 import dotenv from "dotenv";
 import express from "express";
-import fs from "node:fs";
-import path from "node:path";
+import crypto2 from "node:crypto";
+import fs2 from "node:fs";
+import path2 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // server/auth.ts
@@ -264,11 +265,15 @@ function verifySameOrigin(req, res, next) {
   next();
 }
 
+// server/store.ts
+import fs from "node:fs";
+import path from "node:path";
+
 // src/data/mockData.ts
 var IMAGES = {
   heroGala: "/src/assets/images/hero_luxury_gala_1796882841312.jpg",
   wedding: "/src/assets/images/service_wedding_decor_1796882842968.jpg",
-  travel: "/src/assets/images/service_travel_retreat_1796882842571.jpg",
+  travel: "/src/assets/images/destinations/munnar.jpg",
   concert: "/src/assets/images/service_music_concert_1796882845092.jpg",
   party: "/src/assets/images/service_corporate_party_1796882845202.jpg",
   photography: "/src/assets/images/service_photography_cinema_1796882845518.jpg"
@@ -337,63 +342,16 @@ var INITIAL_SERVICES = [
   {
     id: "travel",
     title: "Travelling Package",
-    shortTitle: "Curated Travel",
+    shortTitle: "Travel Packages",
     category: "Travel",
-    tagline: "Handcrafted hill-station, backwater & coastal escapes",
-    description: "All-inclusive leisure and group getaways across Ooty, Kodaikanal, Kerala backwaters, and luxury coastal Goa.",
-    longDescription: "Whether planning a destination pre-wedding retreat, corporate offsite, or family holiday, our curated itineraries blend boutique resorts, private transfers, and insider local experiences with transparent per-person pricing.",
+    tagline: "10 curated destinations across South India & Goa",
+    description: "Explore 10 handpicked destinations\u2014from Ooty, Kodaikanal, and Munnar to Alleppey, Goa, Coorg, Wayanad, Mysore, Rameswaram, and Kanyakumari.",
+    longDescription: "Discover 10 signature travel destinations, each offering Economy, Standard, and Luxury packages with transparent per-person pricing and full custom trip options.",
     image: IMAGES.travel,
     iconName: "Compass",
     isPerPerson: true,
-    startingPrice: 4500,
-    plans: [
-      {
-        id: "trv-economy",
-        name: "Economy",
-        subtitle: "Ooty / Kodaikanal \xB7 3 Days",
-        price: 4500,
-        unitLabel: "per person",
-        description: "Misty hill-station getaway with cozy resort stays, sightseeing, and bonfire evenings.",
-        features: [
-          "2 nights in curated Ooty or Kodaikanal resort",
-          "Daily breakfast & evening campfire dinner",
-          "AC coach sightseeing & tea-estate visit",
-          "Botanical garden & lake boating passes",
-          "24/7 trip captain assistance"
-        ]
-      },
-      {
-        id: "trv-standard",
-        name: "Standard",
-        subtitle: "Kerala Backwaters \xB7 4 Days",
-        price: 12500,
-        unitLabel: "per person",
-        isPopular: true,
-        description: "Private houseboat cruise in Alleppey paired with Munnar tea-hills boutique hospitality.",
-        features: [
-          "3 nights: Munnar hillside resort + Alleppey houseboat",
-          "Private AC sedan transfers & chauffeur",
-          "Traditional Kerala Sadhya & candlelit cruise dinner",
-          "Guided spice plantation & waterfall excursion",
-          "Dedicated concierge & flexible itinerary"
-        ]
-      },
-      {
-        id: "trv-luxury",
-        name: "Luxury",
-        subtitle: "Goa Coastal Retreat \xB7 5 Days",
-        price: 24e3,
-        unitLabel: "per person",
-        description: "Five-star beachfront resort escape in Goa with private yacht sundowner and fine dining.",
-        features: [
-          "4 nights at 5-star beachfront resort in South Goa",
-          "Private sunset yacht charter with curated menu",
-          "Chauffeured airport pickup & luxury SUV transit",
-          "Couple or group spa session & beach cabana",
-          "VIP club & gourmet dining reservations"
-        ]
-      }
-    ]
+    startingPrice: 3800,
+    plans: []
   },
   {
     id: "concert",
@@ -718,23 +676,737 @@ function verifyTicketScan(rawCode, tickets) {
     message: "Entry Allowed \u2014 Valid ticket verified for gate admission."
   };
 }
+var ACCOMMODATION_RANK = {
+  budget: 1,
+  standard: 2,
+  luxury: 3
+};
+function inferPackageRank(packageName) {
+  const lower = packageName.trim().toLowerCase();
+  if (lower.includes("luxury") || lower.includes("royal")) return 3;
+  if (lower.includes("standard") || lower.includes("premium")) return 2;
+  return 1;
+}
+function calculateTravelCustomizationEstimate(input) {
+  const travellers = Math.max(1, Math.floor(Number(input.travellers) || 1));
+  const baseTotal = Math.max(0, Math.round(input.basePackagePrice * travellers));
+  const pkgRank = inferPackageRank(input.packageName);
+  const accRank = ACCOMMODATION_RANK[input.accommodation];
+  let accommodationAdjustment = 0;
+  let requiresAdminApproval = false;
+  const reasons = [];
+  if (accRank > pkgRank) {
+    const perPersonUpgrade = accRank === 3 && pkgRank === 1 ? 5e3 : accRank === 3 ? 3500 : 2e3;
+    accommodationAdjustment = perPersonUpgrade * travellers;
+  } else if (accRank < pkgRank) {
+    requiresAdminApproval = true;
+    reasons.push("Custom accommodation tier change");
+  }
+  let transportAdjustment = 0;
+  if (input.transportation === "private-sedan") {
+    transportAdjustment = pkgRank >= 2 ? 0 : 3500;
+  } else if (input.transportation === "luxury-suv") {
+    transportAdjustment = pkgRank === 3 ? 0 : 7500;
+  } else if (input.transportation === "custom-transfer") {
+    requiresAdminApproval = true;
+    reasons.push("Custom transport arrangement");
+  }
+  if (input.additionalSightseeing.trim().length > 0) {
+    requiresAdminApproval = true;
+    reasons.push("Additional sightseeing spots");
+  }
+  const calculatedTotal = baseTotal + accommodationAdjustment + transportAdjustment;
+  return {
+    baseTotal,
+    accommodationAdjustment,
+    transportAdjustment,
+    estimatedPrice: requiresAdminApproval ? null : calculatedTotal,
+    requiresAdminApproval,
+    pricingReason: requiresAdminApproval ? `${reasons.join(" + ")} require admin quotation approval (base estimate ${calculatedTotal.toLocaleString("en-IN")}).` : "Instant estimated package total calculated from published rates."
+  };
+}
+
+// server/travelSeed.ts
+var INITIAL_TRAVEL_DESTINATIONS = [
+  {
+    id: "dest-ooty",
+    name: "Ooty",
+    duration: "3 Days / 2 Nights",
+    region: "Tamil Nadu",
+    tagline: "Queen of the Nilgiris, heritage toy train & emerald tea estates",
+    description: "Unwind amidst cool Nilgiri eucalyptus slopes, heritage railway bridges, misty Doddabetta viewpoints, and tranquil botanical gardens.",
+    image: "/src/assets/images/destinations/ooty.jpg",
+    packages: [
+      {
+        id: "ooty-economy",
+        name: "Economy",
+        subtitle: "Cozy Hill Stay \xB7 3 Days / 2 Nights",
+        price: 5500,
+        duration: "3 Days / 2 Nights",
+        description: "Comfortable hill-view cottage stay near Ooty Lake with daily breakfast and guided Nilgiri sightseeing.",
+        features: [
+          "2 nights in curated Ooty budget resort",
+          "Daily South Indian & continental breakfast",
+          "Shared AC coach sightseeing (Ooty Lake, Botanical Garden)",
+          "Rose Garden & Tea Factory visit passes",
+          "Dedicated trip coordinator support"
+        ]
+      },
+      {
+        id: "ooty-standard",
+        name: "Standard",
+        subtitle: "Tea Hills & Toy Train \xB7 3 Days / 2 Nights",
+        price: 10500,
+        duration: "3 Days / 2 Nights",
+        isPopular: true,
+        description: "3-star hillside tea-estate resort with private AC sedan, Nilgiri Mountain Railway ride, and evening bonfire.",
+        features: [
+          "2 nights at 3-star estate resort with valley balcony",
+          "Daily breakfast & bonfire buffet dinner",
+          "Private AC sedan transfers & local chauffeur",
+          "Nilgiri Toy Train experience & Doddabetta Peak tour",
+          "Pykara Lake & waterfalls excursion"
+        ]
+      },
+      {
+        id: "ooty-luxury",
+        name: "Luxury",
+        subtitle: "Heritage Manor Retreat \xB7 3 Days / 2 Nights",
+        price: 19500,
+        duration: "3 Days / 2 Nights",
+        description: "Five-star colonial heritage manor stay with chauffeured luxury SUV, private tea-tasting, and curated gourmet dining.",
+        features: [
+          "2 nights in 5-star heritage suite / luxury tea bungalow",
+          "All-inclusive breakfast, high tea & chef-curated dinners",
+          "Chauffeured luxury SUV throughout the itinerary",
+          "Private Nilgiri tea-estate tasting & Coonoor heritage tour",
+          "Private boat ride & couple/family spa session"
+        ]
+      }
+    ]
+  },
+  {
+    id: "dest-kodaikanal",
+    name: "Kodaikanal",
+    duration: "3 Days / 2 Nights",
+    region: "Tamil Nadu",
+    tagline: "Misty pine forests, star-shaped lake & dramatic valley cliffs",
+    description: "Escape to serene Kodaikanal Lake, fragrant pine woods, Coaker\u2019s Walk cloud views, and tranquil hillside resorts.",
+    image: "/src/assets/images/destinations/kodaikanal.jpg",
+    packages: [
+      {
+        id: "kodaikanal-economy",
+        name: "Economy",
+        subtitle: "Pine Valley Stay \xB7 3 Days / 2 Nights",
+        price: 5200,
+        duration: "3 Days / 2 Nights",
+        description: "Clean valley-facing hotel near Kodai Lake with daily breakfast and scenic lakefront sightseeing.",
+        features: [
+          "2 nights in comfortable Kodai valley hotel",
+          "Daily breakfast & evening tea",
+          "Shared AC sightseeing (Coaker\u2019s Walk, Bryant Park)",
+          "Kodaikanal Lake rowboat pass",
+          "24/7 trip assistance"
+        ]
+      },
+      {
+        id: "kodaikanal-standard",
+        name: "Standard",
+        subtitle: "Misty Lake Escape \xB7 3 Days / 2 Nights",
+        price: 9800,
+        duration: "3 Days / 2 Nights",
+        isPopular: true,
+        description: "Boutique pine-forest resort with private AC cab, Pillar Rocks excursion, and cozy campfire dinners.",
+        features: [
+          "2 nights in boutique hillside resort",
+          "Daily breakfast & campfire dinner",
+          "Private AC sedan transfers & local sightseeing",
+          "Pillar Rocks, Pine Forest & Guna Caves circuit",
+          "Silver Cascade Falls & cycling by the lake"
+        ]
+      },
+      {
+        id: "kodaikanal-luxury",
+        name: "Luxury",
+        subtitle: "Cliffside Luxury Villa \xB7 3 Days / 2 Nights",
+        price: 18500,
+        duration: "3 Days / 2 Nights",
+        description: "Luxury cliffside cottage suite overlooking the Palani hills with gourmet dining, SUV transfers, and wellness spa.",
+        features: [
+          "2 nights in 5-star cliffside luxury villa",
+          "All meals with private terrace candlelit dinner",
+          "Chauffeured luxury SUV & express check-in",
+          "Private guided valley trek & Berijam forest permit tour",
+          "Rejuvenating mountain spa & bonfire lounge"
+        ]
+      }
+    ]
+  },
+  {
+    id: "dest-munnar",
+    name: "Munnar",
+    duration: "4 Days / 3 Nights",
+    region: "Kerala",
+    tagline: "Rolling emerald tea carpets, misty peaks & spice valleys",
+    description: "Spend four refreshing days amid velvety Munnar tea plantations, cascading waterfalls, and cloud-kissed mountain passes.",
+    image: "/src/assets/images/destinations/munnar.jpg",
+    packages: [
+      {
+        id: "munnar-economy",
+        name: "Economy",
+        subtitle: "Tea Garden Budget \xB7 4 Days / 3 Nights",
+        price: 7500,
+        duration: "4 Days / 3 Nights",
+        description: "Scenic hill homestay and budget resort stay with breakfast and key Munnar tea-country highlights.",
+        features: [
+          "3 nights in curated Munnar hill resort",
+          "Daily breakfast",
+          "Shared coach sightseeing (Tea Museum, Mattupetty Dam)",
+          "Echo Point & Blossom Park entry passes",
+          "Trip captain coordination"
+        ]
+      },
+      {
+        id: "munnar-standard",
+        name: "Standard",
+        subtitle: "Emerald Estates Retreat \xB7 4 Days / 3 Nights",
+        price: 14200,
+        duration: "4 Days / 3 Nights",
+        isPopular: true,
+        description: "4-star tea-valley resort with private AC cab, spice garden tour, Eravikulam National Park, and daily dinner.",
+        features: [
+          "3 nights at 4-star plantation-view resort",
+          "Daily breakfast & Kerala-style dinner",
+          "Private AC sedan with chauffeur from Kochi/Coimbatore",
+          "Eravikulam National Park, Kundala Lake & Top Station",
+          "Guided spice plantation & waterfall walk"
+        ]
+      },
+      {
+        id: "munnar-luxury",
+        name: "Luxury",
+        subtitle: "Mist Canopy Luxury \xB7 4 Days / 3 Nights",
+        price: 26e3,
+        duration: "4 Days / 3 Nights",
+        description: "Five-star mountain sanctuary with infinity valley views, Kolukkumalai sunrise jeep safari, and Ayurvedic spa.",
+        features: [
+          "3 nights in 5-star luxury tea-estate pool villa",
+          "All meals including private estate candlelit dinner",
+          "Chauffeured luxury SUV transfers",
+          "Kolukkumalai world\u2019s highest tea-estate sunrise 4x4 safari",
+          "Traditional Ayurvedic spa therapy & private tea sommelier"
+        ]
+      }
+    ]
+  },
+  {
+    id: "dest-alleppey",
+    name: "Alleppey",
+    duration: "3 Days / 2 Nights",
+    region: "Kerala",
+    tagline: "Iconic Kettuvallam houseboats & palm-fringed backwaters",
+    description: "Glide across tranquil Vembanad lagoons aboard handcrafted wooden houseboats paired with authentic Kerala hospitality.",
+    image: "/src/assets/images/destinations/alleppey.jpg",
+    packages: [
+      {
+        id: "alleppey-economy",
+        name: "Economy",
+        subtitle: "Backwater Classic \xB7 3 Days / 2 Nights",
+        price: 6500,
+        duration: "3 Days / 2 Nights",
+        description: "Canal-side boutique stay paired with a scenic daytime shikara cruise through narrow Alleppey backwaters.",
+        features: [
+          "2 nights in Alleppey canal-side resort",
+          "Daily traditional Kerala breakfast",
+          "3-hour guided daytime shikara backwater cruise",
+          "Alleppey Beach sunset & lighthouse visit",
+          "Local coordinator support"
+        ]
+      },
+      {
+        id: "alleppey-standard",
+        name: "Standard",
+        subtitle: "Private Houseboat Cruise \xB7 3 Days / 2 Nights",
+        price: 13500,
+        duration: "3 Days / 2 Nights",
+        isPopular: true,
+        description: "One night aboard a private AC Kettuvallam houseboat plus one night at a serene backwater resort.",
+        features: [
+          "1 night private AC Deluxe Houseboat + 1 night lagoon resort",
+          "All meals on houseboat including authentic Kerala Sadhya",
+          "Private AC sedan pickup & drop transfers",
+          "Evening sunset tea & village canal walk",
+          "Coir village & Kuttanad paddy-field tour"
+        ]
+      },
+      {
+        id: "alleppey-luxury",
+        name: "Luxury",
+        subtitle: "Royal Lake Houseboat \xB7 3 Days / 2 Nights",
+        price: 24500,
+        duration: "3 Days / 2 Nights",
+        description: "Ultra-luxury upper-deck suite houseboat and 5-star Vembanad lakefront resort with onboard private chef.",
+        features: [
+          "1 night Premium Glass-Front Suite Houseboat + 1 night 5-star lake resort",
+          "Private onboard chef with coastal seafood & gourmet menu",
+          "Chauffeured luxury SUV transfers from Kochi airport",
+          "Private sunrise kayaking & cultural Kathakali evening",
+          "Couple/guest Ayurvedic massage at lakefront spa"
+        ]
+      }
+    ]
+  },
+  {
+    id: "dest-goa",
+    name: "Goa",
+    duration: "5 Days / 4 Nights",
+    region: "Goa",
+    tagline: "Golden sunset beaches, Portuguese heritage & coastal luxury",
+    description: "Five sun-soaked days balancing vibrant North Goa beaches, historic Old Goa churches, Mandovi cruises, and serene South Goa resorts.",
+    image: "/src/assets/images/destinations/goa.jpg",
+    packages: [
+      {
+        id: "goa-economy",
+        name: "Economy",
+        subtitle: "Coastal Essential \xB7 5 Days / 4 Nights",
+        price: 9500,
+        duration: "5 Days / 4 Nights",
+        description: "Welcoming beach-lane hotel near Calangute/Baga with daily breakfast and North & South Goa sightseeing.",
+        features: [
+          "4 nights in clean beach-access hotel",
+          "Daily breakfast",
+          "AC coach North Goa & South Goa full-day tours",
+          "Fort Aguada, Baga, Calangute & Basilica of Bom Jesus",
+          "Airport/station group transfer"
+        ]
+      },
+      {
+        id: "goa-standard",
+        name: "Standard",
+        subtitle: "Sun & Shore Boutique \xB7 5 Days / 4 Nights",
+        price: 18e3,
+        duration: "5 Days / 4 Nights",
+        isPopular: true,
+        description: "4-star boutique beach resort with private AC cab transfers, Mandovi sunset river cruise, and Fontainhas walk.",
+        features: [
+          "4 nights in 4-star boutique beach resort with pool",
+          "Daily breakfast & dinner",
+          "Private AC sedan airport transfers & sightseeing",
+          "Mandovi River sunset cruise & Old Goa heritage trail",
+          "Dudhsagar spice plantation excursion option"
+        ]
+      },
+      {
+        id: "goa-luxury",
+        name: "Luxury",
+        subtitle: "South Goa 5-Star Villa \xB7 5 Days / 4 Nights",
+        price: 34e3,
+        duration: "5 Days / 4 Nights",
+        description: "Five-star beachfront resort in South Goa featuring a private sunset yacht charter, luxury SUV, and beach cabana dining.",
+        features: [
+          "4 nights at 5-star beachfront resort in South Goa",
+          "All-inclusive gourmet breakfast, dining & sunset cocktails",
+          "Chauffeured luxury SUV airport & private sightseeing transit",
+          "Private 2-hour sunset yacht charter with curated menu",
+          "Luxury spa session & reserved beachfront cabana"
+        ]
+      }
+    ]
+  },
+  {
+    id: "dest-coorg",
+    name: "Coorg",
+    duration: "3 Days / 2 Nights",
+    region: "Karnataka",
+    tagline: "Misty coffee plantations, Abbey Falls & Kodava hospitality",
+    description: "Breathe in aromatic arabica coffee estates, roaring rainforest waterfalls, and golden viewpoints across Karnataka\u2019s Scotland.",
+    image: "/src/assets/images/destinations/coorg.jpg",
+    packages: [
+      {
+        id: "coorg-economy",
+        name: "Economy",
+        subtitle: "Coffee Trail Stay \xB7 3 Days / 2 Nights",
+        price: 5800,
+        duration: "3 Days / 2 Nights",
+        description: "Authentic Coorg coffee-estate homestay in Madikeri with home-style Kodava breakfast and local sightseeing.",
+        features: [
+          "2 nights in scenic Madikeri estate stay",
+          "Daily home-cooked Kodava breakfast",
+          "Shared sightseeing (Raja\u2019s Seat, Abbey Falls, Madikeri Fort)",
+          "Omkareshwara Temple & local spice market visit",
+          "Trip coordinator assistance"
+        ]
+      },
+      {
+        id: "coorg-standard",
+        name: "Standard",
+        subtitle: "Plantation Mist Resort \xB7 3 Days / 2 Nights",
+        price: 11200,
+        duration: "3 Days / 2 Nights",
+        isPopular: true,
+        description: "Boutique coffee-plantation resort with private AC cab, Dubare Elephant Camp, Talacauvery, and bonfire evenings.",
+        features: [
+          "2 nights in boutique plantation resort",
+          "Daily breakfast & Kodava bonfire dinner",
+          "Private AC sedan transfers & chauffeur",
+          "Dubare Elephant Camp, Namdroling Monastery & Abbey Falls",
+          "Guided coffee-estate & pepper-vine walk"
+        ]
+      },
+      {
+        id: "coorg-luxury",
+        name: "Luxury",
+        subtitle: "Kodagu Luxury Pool Villa \xB7 3 Days / 2 Nights",
+        price: 21500,
+        duration: "3 Days / 2 Nights",
+        description: "Five-star rainforest & coffee estate pool villa with private Mandalpatti 4x4 jeep expedition and wellness spa.",
+        features: [
+          "2 nights in 5-star coffee-estate private pool villa",
+          "All-inclusive gourmet Kodava & continental dining",
+          "Chauffeured luxury SUV transit",
+          "Mandalpatti ridge 4x4 sunrise expedition & private plantation tour",
+          "Signature wellness spa therapy & riverside picnic"
+        ]
+      }
+    ]
+  },
+  {
+    id: "dest-wayanad",
+    name: "Wayanad",
+    duration: "3 Days / 2 Nights",
+    region: "Kerala",
+    tagline: "Emerald rainforest peaks, ancient caves & mist-filled valleys",
+    description: "Discover Chembra\u2019s misty heights, prehistoric Edakkal Caves, Soochipara waterfalls, and serene forest hideaways.",
+    image: "/src/assets/images/destinations/wayanad.jpg",
+    packages: [
+      {
+        id: "wayanad-economy",
+        name: "Economy",
+        subtitle: "Forest Foothills Stay \xB7 3 Days / 2 Nights",
+        price: 5600,
+        duration: "3 Days / 2 Nights",
+        description: "Cozy green eco-lodge near Kalpetta with daily breakfast and Wayanad\u2019s signature lakes and viewpoints.",
+        features: [
+          "2 nights in curated Wayanad eco-lodge",
+          "Daily Kerala breakfast",
+          "Shared sightseeing (Pookode Lake, Banasura Sagar Dam)",
+          "Lakkidi Viewpoint sunset stop",
+          "Dedicated trip support"
+        ]
+      },
+      {
+        id: "wayanad-standard",
+        name: "Standard",
+        subtitle: "Chembra Valley Resort \xB7 3 Days / 2 Nights",
+        price: 10800,
+        duration: "3 Days / 2 Nights",
+        isPopular: true,
+        description: "Boutique valley-view resort with private AC cab, Edakkal Caves heritage trek, Soochipara Falls, and dinner.",
+        features: [
+          "2 nights in boutique mountain-view resort",
+          "Daily breakfast & regional dinner",
+          "Private AC sedan transfers & local sightseeing",
+          "Edakkal Caves, Soochipara Waterfalls & Banasura boating",
+          "Tea & spice garden guided visit"
+        ]
+      },
+      {
+        id: "wayanad-luxury",
+        name: "Luxury",
+        subtitle: "Rainforest Treehouse Villa \xB7 3 Days / 2 Nights",
+        price: 20500,
+        duration: "3 Days / 2 Nights",
+        description: "Five-star forest treehouse / infinity valley resort with wildlife safari, guided peak trek, and Ayurvedic spa.",
+        features: [
+          "2 nights in 5-star luxury rainforest treehouse or pool villa",
+          "All meals with private lantern forest dining",
+          "Chauffeured luxury SUV transfers",
+          "Muthanga Wildlife Sanctuary safari & guided nature trail",
+          "Private Ayurvedic spa & mist-deck yoga session"
+        ]
+      }
+    ]
+  },
+  {
+    id: "dest-mysore",
+    name: "Mysore",
+    duration: "2 Days / 1 Night",
+    region: "Karnataka",
+    tagline: "Illuminated royal palaces, silk heritage & musical fountains",
+    description: "Step into royal Wodeyar grandeur with the illuminated Mysore Palace, Chamundi Hills panorama, and Brindavan Gardens.",
+    image: "/src/assets/images/destinations/mysore.jpg",
+    packages: [
+      {
+        id: "mysore-economy",
+        name: "Economy",
+        subtitle: "Heritage City Essential \xB7 2 Days / 1 Night",
+        price: 3800,
+        duration: "2 Days / 1 Night",
+        description: "Clean central hotel stay near Mysore Palace with breakfast and essential royal heritage sightseeing.",
+        features: [
+          "1 night in central Mysore heritage-zone hotel",
+          "Daily South Indian breakfast",
+          "Mysore Palace & Chamundi Hill Temple tour",
+          "St. Philomena\u2019s Cathedral & Devaraja Market walk",
+          "Local coordinator support"
+        ]
+      },
+      {
+        id: "mysore-standard",
+        name: "Standard",
+        subtitle: "Royal Palace & Brindavan \xB7 2 Days / 1 Night",
+        price: 7200,
+        duration: "2 Days / 1 Night",
+        isPopular: true,
+        description: "4-star boutique stay with private AC cab, illuminated Palace evening tour, Mysore Zoo, and Brindavan Gardens.",
+        features: [
+          "1 night in 4-star boutique hotel",
+          "Breakfast & royal Mysore thali dinner",
+          "Private AC sedan for full 2-day heritage circuit",
+          "Mysore Palace, Brindavan Musical Fountains & Mysore Zoo",
+          "Mysore silk & sandalwood craft showroom visit"
+        ]
+      },
+      {
+        id: "mysore-luxury",
+        name: "Luxury",
+        subtitle: "Maharaja Pavilion Stay \xB7 2 Days / 1 Night",
+        price: 14500,
+        duration: "2 Days / 1 Night",
+        description: "Heritage luxury palace-hotel suite with private historian guide, chauffeured SUV, and Srirangapatna royal excursion.",
+        features: [
+          "1 night in 5-star heritage palace hotel",
+          "Royal gourmet dining & high tea overlooking palace lawns",
+          "Chauffeured luxury SUV throughout stay",
+          "Private licensed heritage curator at Mysore Palace & Srirangapatna",
+          "VIP seating at Brindavan evening fountain show"
+        ]
+      }
+    ]
+  },
+  {
+    id: "dest-rameswaram",
+    name: "Rameswaram",
+    duration: "2 Days / 1 Night",
+    region: "Tamil Nadu",
+    tagline: "Sacred temple corridors, Pamban sea bridge & Dhanushkodi sands",
+    description: "Journey across the iconic Pamban sea bridge to sacred Ramanathaswamy corridors, tranquil lagoons, and Land\u2019s End at Dhanushkodi.",
+    image: "/src/assets/images/destinations/rameswaram.jpg",
+    packages: [
+      {
+        id: "rameswaram-economy",
+        name: "Economy",
+        subtitle: "Pilgrim Comfort Stay \xB7 2 Days / 1 Night",
+        price: 3900,
+        duration: "2 Days / 1 Night",
+        description: "Clean pilgrim-friendly hotel near the temple with morning breakfast and guided temple & Pamban visit.",
+        features: [
+          "1 night near Ramanathaswamy Temple",
+          "Daily pure vegetarian breakfast",
+          "Agni Theertham & 22-well temple visit assistance",
+          "Pamban Bridge photo-point & Dr. Kalam Memorial transfer",
+          "Local trip captain support"
+        ]
+      },
+      {
+        id: "rameswaram-standard",
+        name: "Standard",
+        subtitle: "Pamban & Dhanushkodi \xB7 2 Days / 1 Night",
+        price: 7500,
+        duration: "2 Days / 1 Night",
+        isPopular: true,
+        description: "3-star sea-view hotel with private AC cab, Dhanushkodi Ram Setu sunset excursion, and comfortable temple darshan.",
+        features: [
+          "1 night in 3-star sea-breeze hotel",
+          "Daily breakfast & regional dinner",
+          "Private AC sedan transfers & local sightseeing",
+          "Dhanushkodi Arichal Munai excursion & Pamban Bridge tour",
+          "Ramanathaswamy Temple, Gandhamadhana Parvatham & Kalam Memorial"
+        ]
+      },
+      {
+        id: "rameswaram-luxury",
+        name: "Luxury",
+        subtitle: "Coastal Sanctuary Retreat \xB7 2 Days / 1 Night",
+        price: 14800,
+        duration: "2 Days / 1 Night",
+        description: "Luxury oceanfront island resort with VIP temple escort, private luxury SUV, and serene Gulf of Mannar sunset dining.",
+        features: [
+          "1 night in luxury beachfront island resort",
+          "All meals with bespoke coastal & satvik dining options",
+          "Chauffeured luxury SUV transfers",
+          "Dedicated priority darshan coordinator & temple historian",
+          "Private sunrise/sunset Dhanushkodi & coral-coast tour"
+        ]
+      }
+    ]
+  },
+  {
+    id: "dest-kanyakumari",
+    name: "Kanyakumari",
+    duration: "2 Days / 1 Night",
+    region: "Tamil Nadu",
+    tagline: "Tri-ocean sunrise confluence, Vivekananda Rock & coastal forts",
+    description: "Witness sunrise and sunset over the confluence of three seas, ferry to Vivekananda Rock Memorial, and explore coastal heritage.",
+    image: "/src/assets/images/destinations/kanyakumari.jpg",
+    packages: [
+      {
+        id: "kanyakumari-economy",
+        name: "Economy",
+        subtitle: "Sunrise Shore Stay \xB7 2 Days / 1 Night",
+        price: 3900,
+        duration: "2 Days / 1 Night",
+        description: "Coastal hotel within walking distance of Triveni Sangam sunrise point with breakfast and ferry assistance.",
+        features: [
+          "1 night in clean coastal hotel near Sunrise Point",
+          "Daily South Indian breakfast",
+          "Vivekananda Rock Memorial & Thiruvalluvar Statue ferry guidance",
+          "Triveni Sangam, Gandhi Mandapam & Sunset Point visit",
+          "Trip support desk"
+        ]
+      },
+      {
+        id: "kanyakumari-standard",
+        name: "Standard",
+        subtitle: "Oceanfront Confluence \xB7 2 Days / 1 Night",
+        price: 7600,
+        duration: "2 Days / 1 Night",
+        isPopular: true,
+        description: "Sea-facing boutique hotel with private AC cab, Padmanabhapuram wooden palace tour, and sunrise sea-deck breakfast.",
+        features: [
+          "1 night in sea-facing boutique hotel",
+          "Daily breakfast & coastal dinner",
+          "Private AC sedan transfers & sightseeing",
+          "Vivekananda Rock ferry + Padmanabhapuram Palace & Vattakottai Fort",
+          "Sunset Viewpoint & Suchindram Temple excursion"
+        ]
+      },
+      {
+        id: "kanyakumari-luxury",
+        name: "Luxury",
+        subtitle: "Cape Comorin Luxury Suite \xB7 2 Days / 1 Night",
+        price: 15200,
+        duration: "2 Days / 1 Night",
+        description: "Oceanfront luxury suite overlooking the Indian Ocean with chauffeured SUV, priority ferry, and private sunrise dining.",
+        features: [
+          "1 night in luxury oceanfront suite",
+          "All meals with private sunrise sea-terrace breakfast",
+          "Chauffeured luxury SUV transfers",
+          "Priority Vivekananda Rock boat tickets & private heritage guide",
+          "Vattakottai coastal fort & Muttom beach sunset experience"
+        ]
+      }
+    ]
+  }
+];
 
 // server/store.ts
 function cloneData(value) {
   return structuredClone(value);
 }
+function deduplicateDestinations(list) {
+  const seenIds = /* @__PURE__ */ new Set();
+  const seenNames = /* @__PURE__ */ new Set();
+  const unique = [];
+  for (const dest of list) {
+    const normId = dest.id.trim().toLowerCase();
+    const normName = dest.name.trim().toLowerCase();
+    if (!normId || !normName || seenIds.has(normId) || seenNames.has(normName)) {
+      continue;
+    }
+    seenIds.add(normId);
+    seenNames.add(normName);
+    unique.push(dest);
+  }
+  return unique;
+}
 var EventNestStore = class {
-  constructor() {
+  constructor(options = {}) {
+    this.dbPath = options.dbPath === void 0 ? null : options.dbPath;
     this.services = cloneData(INITIAL_SERVICES);
+    this.destinations = deduplicateDestinations(cloneData(INITIAL_TRAVEL_DESTINATIONS));
+    this.customizations = [];
     this.concerts = [];
     this.bookings = [];
     this.tickets = [];
     this.inquiries = [];
     this.scanLogs = [];
+    if (this.dbPath) {
+      this.loadFromDisk();
+    }
+    this.syncTravelServiceSummary();
+  }
+  loadFromDisk() {
+    if (!this.dbPath) return;
+    try {
+      if (!fs.existsSync(this.dbPath)) {
+        this.persistToDisk();
+        return;
+      }
+      const raw = fs.readFileSync(this.dbPath, "utf8");
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.services) && parsed.services.length > 0) {
+        this.services = parsed.services;
+      }
+      if (Array.isArray(parsed.destinations) && parsed.destinations.length > 0) {
+        this.destinations = deduplicateDestinations(parsed.destinations);
+      }
+      if (Array.isArray(parsed.customizations)) {
+        this.customizations = parsed.customizations;
+      }
+      if (Array.isArray(parsed.concerts)) {
+        this.concerts = parsed.concerts;
+      }
+      if (Array.isArray(parsed.bookings)) {
+        this.bookings = parsed.bookings;
+      }
+      if (Array.isArray(parsed.tickets)) {
+        this.tickets = parsed.tickets;
+      }
+      if (Array.isArray(parsed.inquiries)) {
+        this.inquiries = parsed.inquiries;
+      }
+      if (Array.isArray(parsed.scanLogs)) {
+        this.scanLogs = parsed.scanLogs;
+      }
+    } catch {
+      this.persistToDisk();
+    }
+  }
+  persistToDisk() {
+    if (!this.dbPath) return;
+    try {
+      fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
+      const payload = {
+        services: this.services,
+        destinations: this.destinations,
+        customizations: this.customizations,
+        concerts: this.concerts,
+        bookings: this.bookings,
+        tickets: this.tickets,
+        inquiries: this.inquiries,
+        scanLogs: this.scanLogs
+      };
+      fs.writeFileSync(this.dbPath, JSON.stringify(payload, null, 2), "utf8");
+    } catch {
+    }
+  }
+  syncTravelServiceSummary() {
+    const allPrices = this.destinations.flatMap((d) => d.packages.map((p) => p.price));
+    const minPrice = allPrices.length > 0 ? Math.min(...allPrices) : 0;
+    this.services = this.services.map(
+      (svc) => svc.id === "travel" ? {
+        ...svc,
+        plans: [],
+        startingPrice: minPrice,
+        image: this.destinations[0]?.image || IMAGES.travel
+      } : svc
+    );
   }
   getPublicStorefront() {
     return {
       services: cloneData(this.services),
+      destinations: cloneData(this.destinations),
       concerts: cloneData(this.concerts),
       bookings: this.bookings.map((b) => ({
         ...b,
@@ -751,6 +1423,8 @@ var EventNestStore = class {
   getAdminDashboard() {
     return {
       services: cloneData(this.services),
+      destinations: cloneData(this.destinations),
+      customizations: cloneData(this.customizations),
       concerts: cloneData(this.concerts),
       bookings: cloneData(this.bookings),
       tickets: cloneData(this.tickets),
@@ -758,6 +1432,242 @@ var EventNestStore = class {
       scanLogs: cloneData(this.scanLogs)
     };
   }
+  // --- Travel Destinations & Packages CRUD ---
+  getDestinations() {
+    return cloneData(this.destinations);
+  }
+  addDestination(input) {
+    const name = input?.name?.trim();
+    const duration = input?.duration?.trim();
+    if (!name || !duration) {
+      return { ok: false, error: "Destination name and duration are required.", statusCode: 400 };
+    }
+    const exists = this.destinations.some(
+      (d) => d.name.trim().toLowerCase() === name.toLowerCase()
+    );
+    if (exists) {
+      return {
+        ok: false,
+        error: `Destination "${name}" already exists. Duplicate destinations are not allowed.`,
+        statusCode: 409
+      };
+    }
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const id = `dest-${slug || Date.now()}`;
+    const image = input.image?.trim() || IMAGES.travel;
+    const destination = {
+      id,
+      name,
+      duration,
+      region: input.region?.trim() || "South India",
+      tagline: input.tagline?.trim() || `Curated ${name} getaway (${duration})`,
+      description: input.description?.trim() || `Explore ${name} across ${duration} with curated stays, transfers, and sightseeing.`,
+      image,
+      packages: [
+        {
+          id: `${slug}-economy`,
+          name: "Economy",
+          subtitle: `${name} Essential \xB7 ${duration}`,
+          price: 5500,
+          duration,
+          description: `Comfortable budget stay in ${name} with daily breakfast and guided local sightseeing.`,
+          features: ["Curated budget stay", "Daily breakfast", "Local sightseeing tour"]
+        },
+        {
+          id: `${slug}-standard`,
+          name: "Standard",
+          subtitle: `${name} Boutique \xB7 ${duration}`,
+          price: 10500,
+          duration,
+          isPopular: true,
+          description: `Boutique resort stay in ${name} with breakfast, dinner, and private AC transfers.`,
+          features: ["Boutique resort stay", "Breakfast & dinner", "Private AC sedan transfers"]
+        },
+        {
+          id: `${slug}-luxury`,
+          name: "Luxury",
+          subtitle: `${name} Royal Retreat \xB7 ${duration}`,
+          price: 19500,
+          duration,
+          description: `Five-star luxury retreat in ${name} with gourmet dining and chauffeured SUV.`,
+          features: ["5-star luxury resort", "All-inclusive gourmet meals", "Chauffeured luxury SUV"]
+        }
+      ]
+    };
+    this.destinations = [...this.destinations, destination];
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return { ok: true, destination: cloneData(destination) };
+  }
+  updateDestination(destinationId, updates) {
+    const dest = this.destinations.find((d) => d.id === destinationId);
+    if (!dest) {
+      return { ok: false, error: "Destination not found.", statusCode: 404 };
+    }
+    if (typeof updates.name === "string" && updates.name.trim()) {
+      const nextName = updates.name.trim();
+      const duplicate = this.destinations.some(
+        (d) => d.id !== destinationId && d.name.trim().toLowerCase() === nextName.toLowerCase()
+      );
+      if (duplicate) {
+        return {
+          ok: false,
+          error: `Another destination named "${nextName}" already exists.`,
+          statusCode: 409
+        };
+      }
+      dest.name = nextName;
+    }
+    if (typeof updates.duration === "string" && updates.duration.trim()) {
+      dest.duration = updates.duration.trim();
+    }
+    if (typeof updates.region === "string" && updates.region.trim()) {
+      dest.region = updates.region.trim();
+    }
+    if (typeof updates.tagline === "string" && updates.tagline.trim()) {
+      dest.tagline = updates.tagline.trim();
+    }
+    if (typeof updates.description === "string" && updates.description.trim()) {
+      dest.description = updates.description.trim();
+    }
+    if (typeof updates.image === "string" && updates.image.trim()) {
+      dest.image = updates.image.trim();
+    }
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return { ok: true, destination: cloneData(dest) };
+  }
+  deleteDestination(destinationId) {
+    const prevLen = this.destinations.length;
+    this.destinations = this.destinations.filter((d) => d.id !== destinationId);
+    if (this.destinations.length < prevLen) {
+      this.syncTravelServiceSummary();
+      this.persistToDisk();
+      return true;
+    }
+    return false;
+  }
+  addDestinationPackage(destinationId, input) {
+    const dest = this.destinations.find((d) => d.id === destinationId);
+    if (!dest || !input.name?.trim()) return null;
+    const newPkg = {
+      id: `${destinationId.replace(/^dest-/, "")}-${Date.now().toString().slice(-5)}`,
+      name: input.name.trim(),
+      subtitle: input.subtitle?.trim() || `${dest.name} \xB7 ${input.duration?.trim() || dest.duration}`,
+      price: Math.max(500, Math.round(Number(input.price) || 5e3)),
+      duration: input.duration?.trim() || dest.duration,
+      isPopular: Boolean(input.isPopular),
+      description: input.description?.trim() || `${input.name.trim()} package for ${dest.name}.`,
+      features: Array.isArray(input.features) && input.features.length > 0 ? input.features.map((f) => f.trim()).filter(Boolean) : ["Curated stay & breakfast", "Local sightseeing transfers"]
+    };
+    if (newPkg.isPopular) {
+      dest.packages = dest.packages.map((p) => ({ ...p, isPopular: false }));
+    }
+    dest.packages = [...dest.packages, newPkg];
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return cloneData(dest);
+  }
+  updateDestinationPackage(destinationId, packageId, updates) {
+    const dest = this.destinations.find((d) => d.id === destinationId);
+    if (!dest) return null;
+    if (!dest.packages.some((p) => p.id === packageId)) return null;
+    dest.packages = dest.packages.map((pkg) => {
+      if (pkg.id === packageId) {
+        return {
+          ...pkg,
+          name: typeof updates.name === "string" && updates.name.trim() ? updates.name.trim() : pkg.name,
+          subtitle: typeof updates.subtitle === "string" && updates.subtitle.trim() ? updates.subtitle.trim() : pkg.subtitle,
+          price: typeof updates.price === "number" && Number.isFinite(updates.price) ? Math.max(500, Math.round(updates.price)) : pkg.price,
+          duration: typeof updates.duration === "string" && updates.duration.trim() ? updates.duration.trim() : pkg.duration,
+          description: typeof updates.description === "string" && updates.description.trim() ? updates.description.trim() : pkg.description,
+          isPopular: typeof updates.isPopular === "boolean" ? updates.isPopular : pkg.isPopular,
+          features: Array.isArray(updates.features) && updates.features.length > 0 ? updates.features.map((f) => f.trim()).filter(Boolean) : pkg.features
+        };
+      }
+      return updates.isPopular ? { ...pkg, isPopular: false } : pkg;
+    });
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return cloneData(dest);
+  }
+  deleteDestinationPackage(destinationId, packageId) {
+    const dest = this.destinations.find((d) => d.id === destinationId);
+    if (!dest) return null;
+    const prevLen = dest.packages.length;
+    dest.packages = dest.packages.filter((p) => p.id !== packageId);
+    if (dest.packages.length === prevLen) return null;
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return cloneData(dest);
+  }
+  // --- Travel Customization Requests ---
+  addTravelCustomization(input) {
+    if (!input?.destinationId || !input?.packageId || !input?.preferredDate?.trim() || !input?.customerName?.trim() || !input?.customerEmail?.trim() || !input?.customerPhone?.trim()) {
+      return {
+        ok: false,
+        error: "Destination, package, travel date, and customer contact details are required.",
+        statusCode: 400
+      };
+    }
+    const dest = this.destinations.find((d) => d.id === input.destinationId);
+    if (!dest) {
+      return { ok: false, error: "Selected travel destination not found.", statusCode: 404 };
+    }
+    const pkg = dest.packages.find((p) => p.id === input.packageId);
+    if (!pkg) {
+      return { ok: false, error: "Selected travel package not found.", statusCode: 404 };
+    }
+    const travellers = Math.max(1, Math.floor(Number(input.travellers) || 1));
+    const estimate = calculateTravelCustomizationEstimate({
+      basePackagePrice: pkg.price,
+      packageName: pkg.name,
+      travellers,
+      accommodation: input.accommodation,
+      transportation: input.transportation,
+      additionalSightseeing: input.additionalSightseeing ?? ""
+    });
+    const request = {
+      id: `TRV-Q-${Date.now().toString().slice(-5)}`,
+      destinationId: dest.id,
+      destinationName: dest.name,
+      packageId: pkg.id,
+      packageName: pkg.name,
+      basePackagePrice: pkg.price,
+      travellers,
+      accommodation: input.accommodation,
+      transportation: input.transportation,
+      additionalSightseeing: (input.additionalSightseeing ?? "").trim(),
+      preferredDate: input.preferredDate.trim(),
+      customerName: input.customerName.trim(),
+      customerEmail: input.customerEmail.trim(),
+      customerPhone: input.customerPhone.trim(),
+      notes: input.notes?.trim() || void 0,
+      estimatedPrice: estimate.estimatedPrice,
+      requiresAdminApproval: estimate.requiresAdminApproval,
+      status: "pending_quote",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
+    };
+    this.customizations = [request, ...this.customizations];
+    this.persistToDisk();
+    return { ok: true, request: cloneData(request) };
+  }
+  reviewTravelCustomization(id, status, quotedPrice, adminNote) {
+    const req = this.customizations.find((c) => c.id === id);
+    if (!req) return null;
+    req.status = status;
+    if (typeof quotedPrice === "number" && Number.isFinite(quotedPrice) && quotedPrice > 0) {
+      req.quotedPrice = Math.round(quotedPrice);
+    } else if (status === "approved" && req.estimatedPrice) {
+      req.quotedPrice = req.estimatedPrice;
+    }
+    if (typeof adminNote === "string") {
+      req.adminNote = adminNote.trim() || void 0;
+    }
+    this.persistToDisk();
+    return cloneData(req);
+  }
+  // --- Bookings (supports both non-travel services & travel destination packages) ---
   addBooking(input) {
     if (!input || !input.serviceId || !input.planId || !input.customerName?.trim()) {
       return { ok: false, error: "Invalid booking payload." };
@@ -766,19 +1676,32 @@ var EventNestStore = class {
     if (!service) {
       return { ok: false, error: "Selected service does not exist." };
     }
-    const plan = service.plans.find((p) => p.id === input.planId);
-    if (!plan) {
-      return { ok: false, error: "Selected service plan does not exist." };
+    let planName = input.planName;
+    let unitPrice = 0;
+    if (service.id === "travel") {
+      const destPkg = this.destinations.flatMap((d) => d.packages.map((p) => ({ dest: d, pkg: p }))).find((entry) => entry.pkg.id === input.planId);
+      if (!destPkg) {
+        return { ok: false, error: "Selected travel destination package does not exist." };
+      }
+      unitPrice = destPkg.pkg.price;
+      planName = input.planName || `${destPkg.dest.name} \xB7 ${destPkg.pkg.name}`;
+    } else {
+      const plan = service.plans.find((p) => p.id === input.planId);
+      if (!plan) {
+        return { ok: false, error: "Selected service plan does not exist." };
+      }
+      unitPrice = plan.price;
+      planName = input.planName || plan.name;
     }
     const guestCount = Math.max(1, Math.floor(Number(input.guestCount) || 1));
-    const totalAmount = service.isPerPerson ? plan.price * guestCount : plan.price;
+    const totalAmount = service.isPerPerson ? unitPrice * guestCount : unitPrice;
     const advanceAmount = Math.round(totalAmount * 0.3);
     const booking = {
       id: input.id || `MMB-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(4200 + Math.random() * 5700)}`,
       serviceId: service.id,
       serviceTitle: service.title,
-      planId: plan.id,
-      planName: input.planName || plan.name,
+      planId: input.planId,
+      planName,
       eventDate: input.eventDate,
       city: input.city.trim(),
       venue: input.venue.trim(),
@@ -793,6 +1716,7 @@ var EventNestStore = class {
       createdAt: input.createdAt || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
     };
     this.bookings = [booking, ...this.bookings];
+    this.persistToDisk();
     return { ok: true, booking: cloneData(booking) };
   }
   cancelCustomerBooking(bookingId) {
@@ -808,18 +1732,24 @@ var EventNestStore = class {
       };
     }
     target.status = "cancelled";
+    this.persistToDisk();
     return { ok: true, booking: cloneData(target) };
   }
   updateBookingStatus(bookingId, status) {
     const target = this.bookings.find((b) => b.id === bookingId);
     if (!target) return null;
     target.status = status;
+    this.persistToDisk();
     return cloneData(target);
   }
   deleteBooking(bookingId) {
     const prevLen = this.bookings.length;
     this.bookings = this.bookings.filter((b) => b.id !== bookingId);
-    return this.bookings.length < prevLen;
+    if (this.bookings.length < prevLen) {
+      this.persistToDisk();
+      return true;
+    }
+    return false;
   }
   addTicketOrder(input) {
     if (!input || !input.concertId || !Array.isArray(input.seatIds) || input.seatIds.length === 0) {
@@ -871,6 +1801,7 @@ var EventNestStore = class {
       scanned: false
     };
     this.tickets = [order, ...this.tickets];
+    this.persistToDisk();
     return { ok: true, order: cloneData(order), concert: cloneData(concert) };
   }
   addServicePlan(serviceId, input) {
@@ -886,11 +1817,12 @@ var EventNestStore = class {
       description: input.description?.trim() || `${input.name.trim()} event package.`,
       features: Array.isArray(input.features) && input.features.length > 0 ? input.features.map((f) => f.trim()).filter(Boolean) : ["Dedicated event coordinator", "Transparent INR pricing"]
     };
-    if (newPlan.isPopular) {
+    if (newPkgOrPlanIsPopular(newPlan)) {
       svc.plans = svc.plans.map((p) => ({ ...p, isPopular: false }));
     }
     svc.plans = [...svc.plans, newPlan];
     svc.startingPrice = Math.min(...svc.plans.map((p) => p.price));
+    this.persistToDisk();
     return cloneData(svc);
   }
   updateServicePlan(serviceId, planId, updates) {
@@ -912,6 +1844,7 @@ var EventNestStore = class {
       return updates.isPopular ? { ...p, isPopular: false } : p;
     });
     svc.startingPrice = Math.min(...svc.plans.map((p) => p.price));
+    this.persistToDisk();
     return cloneData(svc);
   }
   deleteServicePlan(serviceId, planId) {
@@ -921,6 +1854,7 @@ var EventNestStore = class {
     svc.plans = svc.plans.filter((p) => p.id !== planId);
     if (svc.plans.length === prevLen) return null;
     svc.startingPrice = svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price)) : 0;
+    this.persistToDisk();
     return cloneData(svc);
   }
   updateConcertPrices(concertId, tierPrices) {
@@ -936,6 +1870,7 @@ var EventNestStore = class {
       ...s,
       price: sanitized[s.zone]
     }));
+    this.persistToDisk();
     return cloneData(concert);
   }
   updateConcert(concertId, updates) {
@@ -972,12 +1907,17 @@ var EventNestStore = class {
         concert.isFeatured = false;
       }
     }
+    this.persistToDisk();
     return cloneData(concert);
   }
   deleteConcert(concertId) {
     const prevLen = this.concerts.length;
     this.concerts = this.concerts.filter((c) => c.id !== concertId);
-    return this.concerts.length < prevLen;
+    if (this.concerts.length < prevLen) {
+      this.persistToDisk();
+      return true;
+    }
+    return false;
   }
   addConcert(input) {
     if (!input.title?.trim() || !input.artist?.trim() || !input.venue?.trim()) {
@@ -1008,6 +1948,7 @@ var EventNestStore = class {
       seats: generateConcertSeats(tierPrices, [])
     };
     this.concerts = [created, ...this.concerts];
+    this.persistToDisk();
     return cloneData(created);
   }
   verifyAndScanTicket(rawCode) {
@@ -1032,6 +1973,7 @@ var EventNestStore = class {
       timestamp: nowTime
     };
     this.scanLogs = [entry, ...this.scanLogs];
+    this.persistToDisk();
     return {
       result: cloneData(result),
       tickets: cloneData(this.tickets),
@@ -1053,25 +1995,34 @@ var EventNestStore = class {
       createdAt: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
     };
     this.inquiries = [inquiry, ...this.inquiries];
+    this.persistToDisk();
     return { ok: true, inquiry: cloneData(inquiry) };
   }
   updateInquiryStatus(id, status) {
     const target = this.inquiries.find((i) => i.id === id);
     if (!target) return null;
     target.status = status;
+    this.persistToDisk();
     return cloneData(target);
   }
   deleteInquiry(id) {
     const prevLen = this.inquiries.length;
     this.inquiries = this.inquiries.filter((i) => i.id !== id);
-    return this.inquiries.length < prevLen;
+    if (this.inquiries.length < prevLen) {
+      this.persistToDisk();
+      return true;
+    }
+    return false;
   }
 };
+function newPkgOrPlanIsPopular(plan) {
+  return Boolean(plan.isPopular);
+}
 
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path.dirname(__filename);
-dotenv.config({ path: path.resolve(__dirname, ".env") });
+var __dirname = path2.dirname(__filename);
+dotenv.config({ path: path2.resolve(__dirname, ".env") });
 function getClientIp(req) {
   const forwarded = req.headers["x-forwarded-for"];
   if (typeof forwarded === "string" && forwarded.trim()) {
@@ -1082,7 +2033,9 @@ function getClientIp(req) {
 async function createServerApp(options = {}) {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
-  const store = options.store ?? new EventNestStore();
+  const store = options.store ?? new EventNestStore({ dbPath: path2.resolve(__dirname, "server/database.json") });
+  const uploadsDir = path2.resolve(__dirname, "uploads");
+  fs2.mkdirSync(uploadsDir, { recursive: true });
   const isProd = options.isProduction ?? (process.env.NODE_ENV === "production" || process.argv.includes("--prod"));
   const enableVite = options.enableVite ?? !isProd;
   app.disable("x-powered-by");
@@ -1092,7 +2045,8 @@ async function createServerApp(options = {}) {
     res.setHeader("Referrer-Policy", "same-origin");
     next();
   });
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "8mb" }));
+  app.use("/uploads", express.static(uploadsDir));
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
   });
@@ -1131,6 +2085,18 @@ async function createServerApp(options = {}) {
       return;
     }
     res.status(201).json({ inquiry: result.inquiry });
+  });
+  app.get("/api/travel/destinations", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ destinations: store.getDestinations() });
+  });
+  app.post("/api/travel/customizations", (req, res) => {
+    const result = store.addTravelCustomization(req.body);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ request: result.request });
   });
   app.get("/api/admin/session", (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
@@ -1372,6 +2338,129 @@ async function createServerApp(options = {}) {
       res.json({ deleted: true, id: req.params.id });
     }
   );
+  app.post(
+    "/api/admin/travel/upload-image",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl : "";
+      const match = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) {
+        res.status(400).json({ error: "Please upload a valid JPG, PNG, or WebP image." });
+        return;
+      }
+      const ext = match[1] === "jpeg" ? "jpg" : match[1];
+      const buffer = Buffer.from(match[2], "base64");
+      if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+        res.status(400).json({ error: "Image size must be under 5 MB." });
+        return;
+      }
+      const filename = `dest-${Date.now()}-${crypto2.randomBytes(4).toString("hex")}.${ext}`;
+      fs2.writeFileSync(path2.join(uploadsDir, filename), buffer);
+      res.status(201).json({ imageUrl: `/uploads/${filename}` });
+    }
+  );
+  app.post(
+    "/api/admin/travel/destinations",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const result = store.addDestination(req.body);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ destination: result.destination });
+    }
+  );
+  app.patch(
+    "/api/admin/travel/destinations/:id",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const result = store.updateDestination(req.params.id, req.body);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ destination: result.destination });
+    }
+  );
+  app.delete(
+    "/api/admin/travel/destinations/:id",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const deleted = store.deleteDestination(req.params.id);
+      if (!deleted) {
+        res.status(404).json({ error: "Destination not found." });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.id });
+    }
+  );
+  app.post(
+    "/api/admin/travel/destinations/:id/packages",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.addDestinationPackage(req.params.id, req.body);
+      if (!updated) {
+        res.status(400).json({ error: "Unable to add package to destination." });
+        return;
+      }
+      res.status(201).json({ destination: updated });
+    }
+  );
+  app.patch(
+    "/api/admin/travel/destinations/:id/packages/:pkgId",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.updateDestinationPackage(req.params.id, req.params.pkgId, req.body);
+      if (!updated) {
+        res.status(404).json({ error: "Destination or package not found." });
+        return;
+      }
+      res.json({ destination: updated });
+    }
+  );
+  app.delete(
+    "/api/admin/travel/destinations/:id/packages/:pkgId",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.deleteDestinationPackage(req.params.id, req.params.pkgId);
+      if (!updated) {
+        res.status(404).json({ error: "Destination or package not found." });
+        return;
+      }
+      res.json({ destination: updated });
+    }
+  );
+  app.patch(
+    "/api/admin/travel/customizations/:id",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const status = req.body?.status;
+      if (status !== "approved" && status !== "rejected") {
+        res.status(400).json({ error: "Status must be approved or rejected." });
+        return;
+      }
+      const updated = store.reviewTravelCustomization(
+        req.params.id,
+        status,
+        req.body?.quotedPrice,
+        req.body?.adminNote
+      );
+      if (!updated) {
+        res.status(404).json({ error: "Customization request not found." });
+        return;
+      }
+      res.json({ request: updated });
+    }
+  );
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found." });
   });
@@ -1408,9 +2497,9 @@ async function createServerApp(options = {}) {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, "dist");
-    const indexHtml = path.join(distDir, "index.html");
-    if (fs.existsSync(distDir)) {
+    const distDir = path2.resolve(__dirname, "dist");
+    const indexHtml = path2.join(distDir, "index.html");
+    if (fs2.existsSync(distDir)) {
       app.use(express.static(distDir, { index: false }));
       app.get("*", (_req, res) => {
         res.sendFile(indexHtml);
@@ -1423,7 +2512,7 @@ async function createServerApp(options = {}) {
   }
   return app;
 }
-var isMainEntry = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+var isMainEntry = Boolean(process.argv[1]) && path2.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMainEntry) {
   const port = Number(process.env.PORT) || 3e3;
   const host = process.env.HOST || "0.0.0.0";

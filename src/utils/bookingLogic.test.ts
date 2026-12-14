@@ -4,6 +4,7 @@ import { formatINR, calculateCountdown } from './format';
 import {
   calculateBookingTotals,
   calculateSeatsSummary,
+  calculateTravelCustomizationEstimate,
   validateBookingStep,
   validateCheckoutPayment,
   verifyTicketScan,
@@ -165,4 +166,28 @@ test('calculateCountdown breaks remaining time into days, hours, minutes, second
   assert.equal(parts.minutes, 15);
   assert.equal(parts.seconds, 42);
   assert.equal(parts.isExpired, false);
+});
+
+test('calculateTravelCustomizationEstimate computes deterministic prices and flags quotation requests', () => {
+  const deterministic = calculateTravelCustomizationEstimate({
+    basePackagePrice: 5500,
+    packageName: 'Economy',
+    travellers: 2,
+    accommodation: 'standard',
+    transportation: 'private-sedan',
+    additionalSightseeing: '',
+  });
+  assert.equal(deterministic.requiresAdminApproval, false);
+  assert.equal(deterministic.estimatedPrice, 5500 * 2 + 2000 * 2 + 3500);
+
+  const quotationNeeded = calculateTravelCustomizationEstimate({
+    basePackagePrice: 10500,
+    packageName: 'Standard',
+    travellers: 3,
+    accommodation: 'standard',
+    transportation: 'private-sedan',
+    additionalSightseeing: 'Mudumalai Wildlife Safari',
+  });
+  assert.equal(quotationNeeded.requiresAdminApproval, true);
+  assert.equal(quotationNeeded.estimatedPrice, null);
 });

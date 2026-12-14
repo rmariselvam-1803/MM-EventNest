@@ -11,7 +11,7 @@ import {
   Headphones,
   X,
 } from 'lucide-react';
-import type { ConcertEvent, RoutePage, ServiceId, ServiceItem } from '../types';
+import type { ConcertEvent, RoutePage, ServiceId, ServiceItem, TravelDestination } from '../types';
 import { GALLERY_ITEMS, IMAGES } from '../data/mockData';
 import { calculateCountdown, formatDisplayDate, formatINR } from '../utils/format';
 import { SmartImage } from '../components/SmartImage';
@@ -19,6 +19,7 @@ import { ServiceIcon } from '../components/ServiceIcon';
 
 interface HomePageProps {
   services: ServiceItem[];
+  destinations?: TravelDestination[];
   concerts: ConcertEvent[];
   activeBookingsCount?: number;
   bookedSeatsCount?: number;
@@ -106,6 +107,7 @@ function AnimatedCounter({ target, suffix }: { target: number; suffix: string })
 
 export function HomePage({
   services,
+  destinations = [],
   concerts,
   activeBookingsCount = 0,
   bookedSeatsCount = 0,
@@ -212,7 +214,9 @@ export function HomePage({
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-white truncate">{svc.shortTitle}</p>
                           <p className="text-xs text-white/65 truncate">
-                            {svc.isPerPerson ? 'Per person packages' : '3 curated tiers'}
+                            {svc.id === 'travel'
+                              ? `${destinations.length || 10} destinations · 3 tiers each`
+                              : `${svc.plans.length} curated tiers`}
                           </p>
                         </div>
                       </div>
@@ -292,7 +296,9 @@ export function HomePage({
                       <ServiceIcon name={service.iconName} className="w-4 h-4" />
                     </span>
                     <span className="text-xs font-medium text-white/90">
-                      {service.category} · {service.plans.length} Plans
+                      {service.id === 'travel'
+                        ? `${service.category} · ${destinations.length || 10} Destinations`
+                        : `${service.category} · ${service.plans.length} Plans`}
                     </span>
                   </div>
                   <span className="text-sm font-semibold text-[#F5B841] tabular-nums">
@@ -313,14 +319,16 @@ export function HomePage({
 
                 <div className="pt-4 border-t border-[#1E1B4B]/8 flex items-center justify-between gap-4">
                   <span className="text-xs text-[#64748B] tabular-nums">
-                    {service.plans.map((p) => p.name).join(' · ')}
+                    {service.id === 'travel'
+                      ? 'Economy · Standard · Luxury'
+                      : service.plans.map((p) => p.name).join(' · ')}
                   </span>
                   <button
                     type="button"
                     onClick={() => onSelectService(service.id)}
                     className="text-sm font-semibold text-[#1E1B4B] hover:text-[#4C1D95] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
-                    View Plans
+                    {service.id === 'travel' ? 'Explore Destinations' : 'View Plans'}
                     <ArrowRight className="w-4 h-4 text-[#F5B841]" aria-hidden="true" />
                   </button>
                 </div>

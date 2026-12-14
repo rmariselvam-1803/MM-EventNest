@@ -5,6 +5,7 @@ import { formatINR } from '../../utils/format';
 
 interface AdminServicesProps {
   services: ServiceItem[];
+  onOpenTravelTab?: () => void;
   onAddPlan: (
     serviceId: ServiceId,
     plan: {
@@ -21,6 +22,7 @@ interface AdminServicesProps {
 
 export function AdminServices({
   services,
+  onOpenTravelTab,
   onAddPlan,
   onUpdatePlan,
   onDeletePlan,
@@ -97,22 +99,40 @@ export function AdminServices({
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs text-[#64748B] tabular-nums">
-                {service.plans.length > 0
+                {service.id === 'travel'
+                  ? `Starting at ${formatINR(service.startingPrice)} / person`
+                  : service.plans.length > 0
                   ? `Starting at ${formatINR(service.startingPrice)}`
                   : 'No plans'}
               </span>
-              <button
-                type="button"
-                onClick={() => openAddPlan(service)}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#1E1B4B] text-[#F5B841] hover:bg-[#4C1D95] transition-colors inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                Add Plan
-              </button>
+              {service.id === 'travel' ? (
+                onOpenTravelTab && (
+                  <button
+                    type="button"
+                    onClick={onOpenTravelTab}
+                    className="btn-gold px-4 py-2 rounded-xl text-xs font-semibold"
+                  >
+                    Manage Travel Destinations →
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openAddPlan(service)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#1E1B4B] text-[#F5B841] hover:bg-[#4C1D95] transition-colors inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  Add Plan
+                </button>
+              )}
             </div>
           </div>
 
-          {service.plans.length === 0 ? (
+          {service.id === 'travel' ? (
+            <p className="text-xs text-[#64748B] py-4 px-4 bg-[#FAF8F5] rounded-2xl">
+              Travel Packages are organized per destination (Economy, Standard, and Luxury tiers plus custom quotations) under the <strong>Travel Destinations</strong> tab.
+            </p>
+          ) : service.plans.length === 0 ? (
             <p className="text-xs text-[#64748B] py-4 text-center bg-[#FAF8F5] rounded-2xl">
               No plans configured for {service.title}. Click “Add Plan” to create one.
             </p>

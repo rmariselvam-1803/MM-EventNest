@@ -13,9 +13,66 @@ export type AdminTab =
   | 'overview'
   | 'bookings'
   | 'services'
+  | 'travel'
   | 'concerts'
   | 'scanner'
   | 'inquiries';
+
+export type TravelAccommodationTier = 'budget' | 'standard' | 'luxury';
+
+export type TravelTransportPreference =
+  | 'shared-coach'
+  | 'private-sedan'
+  | 'luxury-suv'
+  | 'custom-transfer';
+
+export type TravelQuotationStatus = 'pending_quote' | 'approved' | 'rejected';
+
+export interface TravelPackage {
+  id: string;
+  name: string;
+  subtitle: string;
+  price: number;
+  duration: string;
+  isPopular?: boolean;
+  description: string;
+  features: string[];
+}
+
+export interface TravelDestination {
+  id: string;
+  name: string;
+  duration: string;
+  region: string;
+  tagline: string;
+  description: string;
+  image: string;
+  packages: TravelPackage[];
+}
+
+export interface TravelCustomizationRequest {
+  id: string;
+  destinationId: string;
+  destinationName: string;
+  packageId: string;
+  packageName: string;
+  basePackagePrice: number;
+  travellers: number;
+  accommodation: TravelAccommodationTier;
+  transportation: TravelTransportPreference;
+  additionalSightseeing: string;
+  preferredDate: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  notes?: string;
+  estimatedPrice: number | null;
+  requiresAdminApproval: boolean;
+  quotedPrice?: number;
+  adminNote?: string;
+  status: TravelQuotationStatus;
+  createdAt: string;
+}
 
 export interface ContactInquiry {
   id: string;

@@ -8,12 +8,20 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
-import type { Booking, BookingDraft, RoutePage, ServiceId, ServiceItem } from '../types';
+import type {
+  Booking,
+  BookingDraft,
+  RoutePage,
+  ServiceId,
+  ServiceItem,
+  TravelDestination,
+} from '../types';
 import { calculateBookingTotals, validateBookingStep } from '../utils/bookingLogic';
 import { formatDisplayDate, formatINR } from '../utils/format';
 
 interface BookingFormPageProps {
   services: ServiceItem[];
+  destinations?: TravelDestination[];
   initialServiceId: ServiceId;
   initialPlanId?: string;
   onCompleteBooking: (booking: Booking) => void;
@@ -29,27 +37,40 @@ const STEPS = [
 
 export function BookingFormPage({
   services,
+  destinations = [],
   initialServiceId,
   initialPlanId,
   onCompleteBooking,
   onNavigate,
 }: BookingFormPageProps) {
   const defaultService = services.find((s) => s.id === initialServiceId) || services[0];
-  const defaultPlan =
-    defaultService.plans.find((p) => p.id === initialPlanId) ||
-    defaultService.plans.find((p) => p.isPopular) ||
-    defaultService.plans[0];
+  const matchedDestFromInit = destinations.find((d) =>
+    d.packages.some((p) => p.id === initialPlanId)
+  );
+  const defaultDest = matchedDestFromInit || destinations[0];
+  const defaultTravelPkg =
+    defaultDest?.packages.find((p) => p.id === initialPlanId) ||
+    defaultDest?.packages.find((p) => p.isPopular) ||
+    defaultDest?.packages[0];
 
+  const defaultPlan =
+    defaultService.id === 'travel'
+      ? defaultTravelPkg
+      : defaultService.plans.find((p) => p.id === initialPlanId) ||
+        defaultService.plans.find((p) => p.isPopular) ||
+        defaultService.plans[0];
+
+  const [selectedDestId, setSelectedDestId] = useState<string>(defaultDest?.id || '');
   const [step, setStep] = useState(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
 
   const [draft, setDraft] = useState<BookingDraft>({
     serviceId: defaultService.id,
-    planId: defaultPlan.id,
+    planId: defaultPlan?.id || '',
     eventDate: '',
-    city: '',
-    venue: '',
+    city: defaultService.id === 'travel' && defaultDest ? defaultDest.name : '',
+    venue: defaultService.id === 'travel' && defaultDest ? `${defaultDest.name} Curated Stay` : '',
     guestCount: defaultService.isPerPerson ? 4 : 150,
     customerName: '',
     customerEmail: '',
@@ -62,9 +83,40 @@ export function BookingFormPage({
     [services, draft.serviceId]
   );
 
+  const activeDestination = useMemo(
+    () => destinations.find((d) => d.id === selectedDestId) || destinations[0],
+    [destinations, selectedDestId]
+  );
+
+  const activePlansList = useMemo(() => {
+    if (activeService.id === 'travel' && activeDestination) {
+      return activeDestination.packages.map((p) => ({
+        id: p.id,
+        name: p.name,
+        subtitle: p.subtitle,
+        price: p.price,
+        unitLabel: 'per person',
+        isPopular: p.isPopular,
+        description: p.description,
+        features: p.features,
+      }));
+    }
+    return activeService.plans;
+  }, [activeService, activeDestination]);
+
   const activePlan = useMemo(
-    () => activeService.plans.find((p) => p.id === draft.planId) || activeService.plans[0],
-    [activeService, draft.planId]
+    () =>
+      activePlansList.find((p) => p.id === draft.planId) ||
+      activePlansList[0] || {
+        id: '',
+        name: 'Custom',
+        subtitle: '',
+        price: activeService.startingPrice,
+        unitLabel: 'per event',
+        description: '',
+        features: [],
+      },
+    [activePlansList, draft.planId, activeService.startingPrice]
   );
 
   const totals = useMemo(
@@ -79,14 +131,40 @@ export function BookingFormPage({
 
   const handleServiceChange = (newServiceId: ServiceId) => {
     const svc = services.find((s) => s.id === newServiceId) || services[0];
-    const popular = svc.plans.find((p) => p.isPopular) || svc.plans[0];
+    if (svc.id === 'travel' && activeDestination) {
+      const popularPkg =
+        activeDestination.packages.find((p) => p.isPopular) || activeDestination.packages[0];
+      setDraft((prev) => ({
+        ...prev,
+        serviceId: svc.id,
+        planId: popularPkg?.id || '',
+        city: activeDestination.name,
+        venue: `${activeDestination.name} Curated Stay`,
+        guestCount: 4,
+      }));
+    } else {
+      const popular = svc.plans.find((p) => p.isPopular) || svc.plans[0];
+      setDraft((prev) => ({
+        ...prev,
+        serviceId: svc.id,
+        planId: popular?.id || '',
+        guestCount: svc.isPerPerson ? 4 : 150,
+      }));
+    }
+    setErrors({});
+  };
+
+  const handleDestinationChange = (nextDestId: string) => {
+    setSelectedDestId(nextDestId);
+    const dest = destinations.find((d) => d.id === nextDestId);
+    if (!dest) return;
+    const popularPkg = dest.packages.find((p) => p.isPopular) || dest.packages[0];
     setDraft((prev) => ({
       ...prev,
-      serviceId: svc.id,
-      planId: popular.id,
-      guestCount: svc.isPerPerson ? 4 : 150,
+      planId: popularPkg?.id || '',
+      city: dest.name,
+      venue: `${dest.name} Curated Stay`,
     }));
-    setErrors({});
   };
 
   const handleNext = () => {
@@ -113,9 +191,12 @@ export function BookingFormPage({
       serviceId: activeService.id,
       serviceTitle: activeService.title,
       planId: activePlan.id,
-      planName: activePlan.subtitle && activeService.isPerPerson
-        ? `${activePlan.name} (${activePlan.subtitle.split('·')[0].trim()})`
-        : activePlan.name,
+      planName:
+        activeService.id === 'travel' && activeDestination
+          ? `${activeDestination.name} · ${activePlan.name}`
+          : activePlan.subtitle && activeService.isPerPerson
+          ? `${activePlan.name} (${activePlan.subtitle.split('·')[0].trim()})`
+          : activePlan.name,
       eventDate: draft.eventDate,
       city: draft.city.trim(),
       venue: draft.venue.trim(),
@@ -289,10 +370,33 @@ export function BookingFormPage({
                   </select>
                 </div>
 
+                {activeService.id === 'travel' && destinations.length > 0 && (
+                  <div>
+                    <label
+                      htmlFor="booking-destination"
+                      className="block text-sm font-medium text-[#1E1B4B] mb-2"
+                    >
+                      Travel Destination
+                    </label>
+                    <select
+                      id="booking-destination"
+                      value={activeDestination?.id || ''}
+                      onChange={(e) => handleDestinationChange(e.target.value)}
+                      className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 bg-[#FAF8F5] text-sm font-medium text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                    >
+                      {destinations.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.duration})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <div className="space-y-3">
                   <span className="block text-sm font-medium text-[#1E1B4B]">Select Plan Tier</span>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    {activeService.plans.map((plan) => {
+                    {activePlansList.map((plan) => {
                       const selected = draft.planId === plan.id;
                       return (
                         <button

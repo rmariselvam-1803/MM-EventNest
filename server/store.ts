@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   generateConcertSeats,
   IMAGES,
@@ -14,8 +16,18 @@ import type {
   ServiceItem,
   ServicePlan,
   TicketOrder,
+  TravelAccommodationTier,
+  TravelCustomizationRequest,
+  TravelDestination,
+  TravelPackage,
+  TravelTransportPreference,
 } from '../src/types.ts';
-import { verifyTicketScan, type ScanVerificationResult } from '../src/utils/bookingLogic.ts';
+import {
+  calculateTravelCustomizationEstimate,
+  verifyTicketScan,
+  type ScanVerificationResult,
+} from '../src/utils/bookingLogic.ts';
+import { INITIAL_TRAVEL_DESTINATIONS } from './travelSeed.ts';
 
 function cloneData<T>(value: T): T {
   return structuredClone(value);
@@ -64,31 +76,179 @@ export interface NewInquiryInput {
   message: string;
 }
 
+export interface NewDestinationInput {
+  name: string;
+  duration: string;
+  region?: string;
+  tagline?: string;
+  description?: string;
+  image?: string;
+}
+
+export interface NewTravelPackageInput {
+  name: string;
+  subtitle?: string;
+  price: number;
+  duration?: string;
+  isPopular?: boolean;
+  description: string;
+  features?: string[];
+}
+
+export interface NewTravelCustomizationInput {
+  destinationId: string;
+  packageId: string;
+  travellers: number;
+  accommodation: TravelAccommodationTier;
+  transportation: TravelTransportPreference;
+  additionalSightseeing?: string;
+  preferredDate: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  notes?: string;
+}
+
+interface PersistedDatabase {
+  services: ServiceItem[];
+  destinations: TravelDestination[];
+  customizations: TravelCustomizationRequest[];
+  concerts: ConcertEvent[];
+  bookings: Booking[];
+  tickets: TicketOrder[];
+  inquiries: ContactInquiry[];
+  scanLogs: ScanLogEntry[];
+}
+
+function deduplicateDestinations(list: TravelDestination[]): TravelDestination[] {
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const unique: TravelDestination[] = [];
+  for (const dest of list) {
+    const normId = dest.id.trim().toLowerCase();
+    const normName = dest.name.trim().toLowerCase();
+    if (!normId || !normName || seenIds.has(normId) || seenNames.has(normName)) {
+      continue;
+    }
+    seenIds.add(normId);
+    seenNames.add(normName);
+    unique.push(dest);
+  }
+  return unique;
+}
+
 export class EventNestStore {
   private services: ServiceItem[];
+  private destinations: TravelDestination[];
+  private customizations: TravelCustomizationRequest[];
   private concerts: ConcertEvent[];
   private bookings: Booking[];
   private tickets: TicketOrder[];
   private inquiries: ContactInquiry[];
   private scanLogs: ScanLogEntry[];
+  private readonly dbPath: string | null;
 
-  constructor() {
+  constructor(options: { dbPath?: string | null } = {}) {
+    this.dbPath = options.dbPath === undefined ? null : options.dbPath;
+
     this.services = cloneData(INITIAL_SERVICES);
+    this.destinations = deduplicateDestinations(cloneData(INITIAL_TRAVEL_DESTINATIONS));
+    this.customizations = [];
     this.concerts = [];
     this.bookings = [];
     this.tickets = [];
     this.inquiries = [];
     this.scanLogs = [];
+
+    if (this.dbPath) {
+      this.loadFromDisk();
+    }
+    this.syncTravelServiceSummary();
+  }
+
+  private loadFromDisk(): void {
+    if (!this.dbPath) return;
+    try {
+      if (!fs.existsSync(this.dbPath)) {
+        this.persistToDisk();
+        return;
+      }
+      const raw = fs.readFileSync(this.dbPath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<PersistedDatabase>;
+      if (Array.isArray(parsed.services) && parsed.services.length > 0) {
+        this.services = parsed.services;
+      }
+      if (Array.isArray(parsed.destinations) && parsed.destinations.length > 0) {
+        this.destinations = deduplicateDestinations(parsed.destinations);
+      }
+      if (Array.isArray(parsed.customizations)) {
+        this.customizations = parsed.customizations;
+      }
+      if (Array.isArray(parsed.concerts)) {
+        this.concerts = parsed.concerts;
+      }
+      if (Array.isArray(parsed.bookings)) {
+        this.bookings = parsed.bookings;
+      }
+      if (Array.isArray(parsed.tickets)) {
+        this.tickets = parsed.tickets;
+      }
+      if (Array.isArray(parsed.inquiries)) {
+        this.inquiries = parsed.inquiries;
+      }
+      if (Array.isArray(parsed.scanLogs)) {
+        this.scanLogs = parsed.scanLogs;
+      }
+    } catch {
+      this.persistToDisk();
+    }
+  }
+
+  private persistToDisk(): void {
+    if (!this.dbPath) return;
+    try {
+      fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
+      const payload: PersistedDatabase = {
+        services: this.services,
+        destinations: this.destinations,
+        customizations: this.customizations,
+        concerts: this.concerts,
+        bookings: this.bookings,
+        tickets: this.tickets,
+        inquiries: this.inquiries,
+        scanLogs: this.scanLogs,
+      };
+      fs.writeFileSync(this.dbPath, JSON.stringify(payload, null, 2), 'utf8');
+    } catch {
+      // Ignore write failures in read-only test contexts
+    }
+  }
+
+  private syncTravelServiceSummary(): void {
+    const allPrices = this.destinations.flatMap((d) => d.packages.map((p) => p.price));
+    const minPrice = allPrices.length > 0 ? Math.min(...allPrices) : 0;
+    this.services = this.services.map((svc) =>
+      svc.id === 'travel'
+        ? {
+            ...svc,
+            plans: [],
+            startingPrice: minPrice,
+            image: this.destinations[0]?.image || IMAGES.travel,
+          }
+        : svc
+    );
   }
 
   getPublicStorefront(): {
     services: ServiceItem[];
+    destinations: TravelDestination[];
     concerts: ConcertEvent[];
     bookings: Booking[];
     tickets: TicketOrder[];
   } {
     return {
       services: cloneData(this.services),
+      destinations: cloneData(this.destinations),
       concerts: cloneData(this.concerts),
       bookings: this.bookings.map((b) => ({
         ...b,
@@ -105,6 +265,8 @@ export class EventNestStore {
 
   getAdminDashboard(): {
     services: ServiceItem[];
+    destinations: TravelDestination[];
+    customizations: TravelCustomizationRequest[];
     concerts: ConcertEvent[];
     bookings: Booking[];
     tickets: TicketOrder[];
@@ -113,6 +275,8 @@ export class EventNestStore {
   } {
     return {
       services: cloneData(this.services),
+      destinations: cloneData(this.destinations),
+      customizations: cloneData(this.customizations),
       concerts: cloneData(this.concerts),
       bookings: cloneData(this.bookings),
       tickets: cloneData(this.tickets),
@@ -121,6 +285,320 @@ export class EventNestStore {
     };
   }
 
+  // --- Travel Destinations & Packages CRUD ---
+  getDestinations(): TravelDestination[] {
+    return cloneData(this.destinations);
+  }
+
+  addDestination(
+    input: NewDestinationInput
+  ): { ok: true; destination: TravelDestination } | { ok: false; error: string; statusCode: number } {
+    const name = input?.name?.trim();
+    const duration = input?.duration?.trim();
+    if (!name || !duration) {
+      return { ok: false, error: 'Destination name and duration are required.', statusCode: 400 };
+    }
+
+    const exists = this.destinations.some(
+      (d) => d.name.trim().toLowerCase() === name.toLowerCase()
+    );
+    if (exists) {
+      return {
+        ok: false,
+        error: `Destination "${name}" already exists. Duplicate destinations are not allowed.`,
+        statusCode: 409,
+      };
+    }
+
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const id = `dest-${slug || Date.now()}`;
+    const image = input.image?.trim() || IMAGES.travel;
+
+    const destination: TravelDestination = {
+      id,
+      name,
+      duration,
+      region: input.region?.trim() || 'South India',
+      tagline: input.tagline?.trim() || `Curated ${name} getaway (${duration})`,
+      description:
+        input.description?.trim() ||
+        `Explore ${name} across ${duration} with curated stays, transfers, and sightseeing.`,
+      image,
+      packages: [
+        {
+          id: `${slug}-economy`,
+          name: 'Economy',
+          subtitle: `${name} Essential · ${duration}`,
+          price: 5500,
+          duration,
+          description: `Comfortable budget stay in ${name} with daily breakfast and guided local sightseeing.`,
+          features: ['Curated budget stay', 'Daily breakfast', 'Local sightseeing tour'],
+        },
+        {
+          id: `${slug}-standard`,
+          name: 'Standard',
+          subtitle: `${name} Boutique · ${duration}`,
+          price: 10500,
+          duration,
+          isPopular: true,
+          description: `Boutique resort stay in ${name} with breakfast, dinner, and private AC transfers.`,
+          features: ['Boutique resort stay', 'Breakfast & dinner', 'Private AC sedan transfers'],
+        },
+        {
+          id: `${slug}-luxury`,
+          name: 'Luxury',
+          subtitle: `${name} Royal Retreat · ${duration}`,
+          price: 19500,
+          duration,
+          description: `Five-star luxury retreat in ${name} with gourmet dining and chauffeured SUV.`,
+          features: ['5-star luxury resort', 'All-inclusive gourmet meals', 'Chauffeured luxury SUV'],
+        },
+      ],
+    };
+
+    this.destinations = [...this.destinations, destination];
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return { ok: true, destination: cloneData(destination) };
+  }
+
+  updateDestination(
+    destinationId: string,
+    updates: Partial<NewDestinationInput>
+  ): { ok: true; destination: TravelDestination } | { ok: false; error: string; statusCode: number } {
+    const dest = this.destinations.find((d) => d.id === destinationId);
+    if (!dest) {
+      return { ok: false, error: 'Destination not found.', statusCode: 404 };
+    }
+
+    if (typeof updates.name === 'string' && updates.name.trim()) {
+      const nextName = updates.name.trim();
+      const duplicate = this.destinations.some(
+        (d) => d.id !== destinationId && d.name.trim().toLowerCase() === nextName.toLowerCase()
+      );
+      if (duplicate) {
+        return {
+          ok: false,
+          error: `Another destination named "${nextName}" already exists.`,
+          statusCode: 409,
+        };
+      }
+      dest.name = nextName;
+    }
+    if (typeof updates.duration === 'string' && updates.duration.trim()) {
+      dest.duration = updates.duration.trim();
+    }
+    if (typeof updates.region === 'string' && updates.region.trim()) {
+      dest.region = updates.region.trim();
+    }
+    if (typeof updates.tagline === 'string' && updates.tagline.trim()) {
+      dest.tagline = updates.tagline.trim();
+    }
+    if (typeof updates.description === 'string' && updates.description.trim()) {
+      dest.description = updates.description.trim();
+    }
+    if (typeof updates.image === 'string' && updates.image.trim()) {
+      dest.image = updates.image.trim();
+    }
+
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return { ok: true, destination: cloneData(dest) };
+  }
+
+  deleteDestination(destinationId: string): boolean {
+    const prevLen = this.destinations.length;
+    this.destinations = this.destinations.filter((d) => d.id !== destinationId);
+    if (this.destinations.length < prevLen) {
+      this.syncTravelServiceSummary();
+      this.persistToDisk();
+      return true;
+    }
+    return false;
+  }
+
+  addDestinationPackage(
+    destinationId: string,
+    input: NewTravelPackageInput
+  ): TravelDestination | null {
+    const dest = this.destinations.find((d) => d.id === destinationId);
+    if (!dest || !input.name?.trim()) return null;
+
+    const newPkg: TravelPackage = {
+      id: `${destinationId.replace(/^dest-/, '')}-${Date.now().toString().slice(-5)}`,
+      name: input.name.trim(),
+      subtitle: input.subtitle?.trim() || `${dest.name} · ${input.duration?.trim() || dest.duration}`,
+      price: Math.max(500, Math.round(Number(input.price) || 5000)),
+      duration: input.duration?.trim() || dest.duration,
+      isPopular: Boolean(input.isPopular),
+      description: input.description?.trim() || `${input.name.trim()} package for ${dest.name}.`,
+      features:
+        Array.isArray(input.features) && input.features.length > 0
+          ? input.features.map((f) => f.trim()).filter(Boolean)
+          : ['Curated stay & breakfast', 'Local sightseeing transfers'],
+    };
+
+    if (newPkg.isPopular) {
+      dest.packages = dest.packages.map((p) => ({ ...p, isPopular: false }));
+    }
+    dest.packages = [...dest.packages, newPkg];
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return cloneData(dest);
+  }
+
+  updateDestinationPackage(
+    destinationId: string,
+    packageId: string,
+    updates: Partial<NewTravelPackageInput>
+  ): TravelDestination | null {
+    const dest = this.destinations.find((d) => d.id === destinationId);
+    if (!dest) return null;
+    if (!dest.packages.some((p) => p.id === packageId)) return null;
+
+    dest.packages = dest.packages.map((pkg) => {
+      if (pkg.id === packageId) {
+        return {
+          ...pkg,
+          name:
+            typeof updates.name === 'string' && updates.name.trim()
+              ? updates.name.trim()
+              : pkg.name,
+          subtitle:
+            typeof updates.subtitle === 'string' && updates.subtitle.trim()
+              ? updates.subtitle.trim()
+              : pkg.subtitle,
+          price:
+            typeof updates.price === 'number' && Number.isFinite(updates.price)
+              ? Math.max(500, Math.round(updates.price))
+              : pkg.price,
+          duration:
+            typeof updates.duration === 'string' && updates.duration.trim()
+              ? updates.duration.trim()
+              : pkg.duration,
+          description:
+            typeof updates.description === 'string' && updates.description.trim()
+              ? updates.description.trim()
+              : pkg.description,
+          isPopular:
+            typeof updates.isPopular === 'boolean' ? updates.isPopular : pkg.isPopular,
+          features:
+            Array.isArray(updates.features) && updates.features.length > 0
+              ? updates.features.map((f) => f.trim()).filter(Boolean)
+              : pkg.features,
+        };
+      }
+      return updates.isPopular ? { ...pkg, isPopular: false } : pkg;
+    });
+
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return cloneData(dest);
+  }
+
+  deleteDestinationPackage(destinationId: string, packageId: string): TravelDestination | null {
+    const dest = this.destinations.find((d) => d.id === destinationId);
+    if (!dest) return null;
+    const prevLen = dest.packages.length;
+    dest.packages = dest.packages.filter((p) => p.id !== packageId);
+    if (dest.packages.length === prevLen) return null;
+
+    this.syncTravelServiceSummary();
+    this.persistToDisk();
+    return cloneData(dest);
+  }
+
+  // --- Travel Customization Requests ---
+  addTravelCustomization(
+    input: NewTravelCustomizationInput
+  ):
+    | { ok: true; request: TravelCustomizationRequest }
+    | { ok: false; error: string; statusCode: number } {
+    if (
+      !input?.destinationId ||
+      !input?.packageId ||
+      !input?.preferredDate?.trim() ||
+      !input?.customerName?.trim() ||
+      !input?.customerEmail?.trim() ||
+      !input?.customerPhone?.trim()
+    ) {
+      return {
+        ok: false,
+        error: 'Destination, package, travel date, and customer contact details are required.',
+        statusCode: 400,
+      };
+    }
+
+    const dest = this.destinations.find((d) => d.id === input.destinationId);
+    if (!dest) {
+      return { ok: false, error: 'Selected travel destination not found.', statusCode: 404 };
+    }
+    const pkg = dest.packages.find((p) => p.id === input.packageId);
+    if (!pkg) {
+      return { ok: false, error: 'Selected travel package not found.', statusCode: 404 };
+    }
+
+    const travellers = Math.max(1, Math.floor(Number(input.travellers) || 1));
+    const estimate = calculateTravelCustomizationEstimate({
+      basePackagePrice: pkg.price,
+      packageName: pkg.name,
+      travellers,
+      accommodation: input.accommodation,
+      transportation: input.transportation,
+      additionalSightseeing: input.additionalSightseeing ?? '',
+    });
+
+    const request: TravelCustomizationRequest = {
+      id: `TRV-Q-${Date.now().toString().slice(-5)}`,
+      destinationId: dest.id,
+      destinationName: dest.name,
+      packageId: pkg.id,
+      packageName: pkg.name,
+      basePackagePrice: pkg.price,
+      travellers,
+      accommodation: input.accommodation,
+      transportation: input.transportation,
+      additionalSightseeing: (input.additionalSightseeing ?? '').trim(),
+      preferredDate: input.preferredDate.trim(),
+      customerName: input.customerName.trim(),
+      customerEmail: input.customerEmail.trim(),
+      customerPhone: input.customerPhone.trim(),
+      notes: input.notes?.trim() || undefined,
+      estimatedPrice: estimate.estimatedPrice,
+      requiresAdminApproval: estimate.requiresAdminApproval,
+      status: 'pending_quote',
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+
+    this.customizations = [request, ...this.customizations];
+    this.persistToDisk();
+    return { ok: true, request: cloneData(request) };
+  }
+
+  reviewTravelCustomization(
+    id: string,
+    status: 'approved' | 'rejected',
+    quotedPrice?: number,
+    adminNote?: string
+  ): TravelCustomizationRequest | null {
+    const req = this.customizations.find((c) => c.id === id);
+    if (!req) return null;
+
+    req.status = status;
+    if (typeof quotedPrice === 'number' && Number.isFinite(quotedPrice) && quotedPrice > 0) {
+      req.quotedPrice = Math.round(quotedPrice);
+    } else if (status === 'approved' && req.estimatedPrice) {
+      req.quotedPrice = req.estimatedPrice;
+    }
+    if (typeof adminNote === 'string') {
+      req.adminNote = adminNote.trim() || undefined;
+    }
+
+    this.persistToDisk();
+    return cloneData(req);
+  }
+
+  // --- Bookings (supports both non-travel services & travel destination packages) ---
   addBooking(input: Booking): { ok: true; booking: Booking } | { ok: false; error: string } {
     if (!input || !input.serviceId || !input.planId || !input.customerName?.trim()) {
       return { ok: false, error: 'Invalid booking payload.' };
@@ -130,21 +608,38 @@ export class EventNestStore {
     if (!service) {
       return { ok: false, error: 'Selected service does not exist.' };
     }
-    const plan = service.plans.find((p) => p.id === input.planId);
-    if (!plan) {
-      return { ok: false, error: 'Selected service plan does not exist.' };
+
+    let planName = input.planName;
+    let unitPrice = 0;
+
+    if (service.id === 'travel') {
+      const destPkg = this.destinations
+        .flatMap((d) => d.packages.map((p) => ({ dest: d, pkg: p })))
+        .find((entry) => entry.pkg.id === input.planId);
+      if (!destPkg) {
+        return { ok: false, error: 'Selected travel destination package does not exist.' };
+      }
+      unitPrice = destPkg.pkg.price;
+      planName = input.planName || `${destPkg.dest.name} · ${destPkg.pkg.name}`;
+    } else {
+      const plan = service.plans.find((p) => p.id === input.planId);
+      if (!plan) {
+        return { ok: false, error: 'Selected service plan does not exist.' };
+      }
+      unitPrice = plan.price;
+      planName = input.planName || plan.name;
     }
 
     const guestCount = Math.max(1, Math.floor(Number(input.guestCount) || 1));
-    const totalAmount = service.isPerPerson ? plan.price * guestCount : plan.price;
+    const totalAmount = service.isPerPerson ? unitPrice * guestCount : unitPrice;
     const advanceAmount = Math.round(totalAmount * 0.3);
 
     const booking: Booking = {
       id: input.id || `MMB-${new Date().getFullYear()}-${Math.floor(4200 + Math.random() * 5700)}`,
       serviceId: service.id,
       serviceTitle: service.title,
-      planId: plan.id,
-      planName: input.planName || plan.name,
+      planId: input.planId,
+      planName,
       eventDate: input.eventDate,
       city: input.city.trim(),
       venue: input.venue.trim(),
@@ -160,6 +655,7 @@ export class EventNestStore {
     };
 
     this.bookings = [booking, ...this.bookings];
+    this.persistToDisk();
     return { ok: true, booking: cloneData(booking) };
   }
 
@@ -178,6 +674,7 @@ export class EventNestStore {
       };
     }
     target.status = 'cancelled';
+    this.persistToDisk();
     return { ok: true, booking: cloneData(target) };
   }
 
@@ -185,13 +682,18 @@ export class EventNestStore {
     const target = this.bookings.find((b) => b.id === bookingId);
     if (!target) return null;
     target.status = status;
+    this.persistToDisk();
     return cloneData(target);
   }
 
   deleteBooking(bookingId: string): boolean {
     const prevLen = this.bookings.length;
     this.bookings = this.bookings.filter((b) => b.id !== bookingId);
-    return this.bookings.length < prevLen;
+    if (this.bookings.length < prevLen) {
+      this.persistToDisk();
+      return true;
+    }
+    return false;
   }
 
   addTicketOrder(
@@ -257,6 +759,7 @@ export class EventNestStore {
     };
 
     this.tickets = [order, ...this.tickets];
+    this.persistToDisk();
     return { ok: true, order: cloneData(order), concert: cloneData(concert) };
   }
 
@@ -278,11 +781,12 @@ export class EventNestStore {
           : ['Dedicated event coordinator', 'Transparent INR pricing'],
     };
 
-    if (newPlan.isPopular) {
+    if (newPkgOrPlanIsPopular(newPlan)) {
       svc.plans = svc.plans.map((p) => ({ ...p, isPopular: false }));
     }
     svc.plans = [...svc.plans, newPlan];
     svc.startingPrice = Math.min(...svc.plans.map((p) => p.price));
+    this.persistToDisk();
     return cloneData(svc);
   }
 
@@ -325,6 +829,7 @@ export class EventNestStore {
     });
 
     svc.startingPrice = Math.min(...svc.plans.map((p) => p.price));
+    this.persistToDisk();
     return cloneData(svc);
   }
 
@@ -337,6 +842,7 @@ export class EventNestStore {
 
     svc.startingPrice =
       svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price)) : 0;
+    this.persistToDisk();
     return cloneData(svc);
   }
 
@@ -359,6 +865,7 @@ export class EventNestStore {
       price: sanitized[s.zone],
     }));
 
+    this.persistToDisk();
     return cloneData(concert);
   }
 
@@ -398,13 +905,18 @@ export class EventNestStore {
       }
     }
 
+    this.persistToDisk();
     return cloneData(concert);
   }
 
   deleteConcert(concertId: string): boolean {
     const prevLen = this.concerts.length;
     this.concerts = this.concerts.filter((c) => c.id !== concertId);
-    return this.concerts.length < prevLen;
+    if (this.concerts.length < prevLen) {
+      this.persistToDisk();
+      return true;
+    }
+    return false;
   }
 
   addConcert(input: NewConcertInput): ConcertEvent | null {
@@ -441,6 +953,7 @@ export class EventNestStore {
     };
 
     this.concerts = [created, ...this.concerts];
+    this.persistToDisk();
     return cloneData(created);
   }
 
@@ -473,6 +986,7 @@ export class EventNestStore {
     };
 
     this.scanLogs = [entry, ...this.scanLogs];
+    this.persistToDisk();
 
     return {
       result: cloneData(result),
@@ -496,6 +1010,7 @@ export class EventNestStore {
       createdAt: new Date().toISOString().slice(0, 10),
     };
     this.inquiries = [inquiry, ...this.inquiries];
+    this.persistToDisk();
     return { ok: true, inquiry: cloneData(inquiry) };
   }
 
@@ -503,12 +1018,21 @@ export class EventNestStore {
     const target = this.inquiries.find((i) => i.id === id);
     if (!target) return null;
     target.status = status;
+    this.persistToDisk();
     return cloneData(target);
   }
 
   deleteInquiry(id: string): boolean {
     const prevLen = this.inquiries.length;
     this.inquiries = this.inquiries.filter((i) => i.id !== id);
-    return this.inquiries.length < prevLen;
+    if (this.inquiries.length < prevLen) {
+      this.persistToDisk();
+      return true;
+    }
+    return false;
   }
+}
+
+function newPkgOrPlanIsPopular(plan: ServicePlan): boolean {
+  return Boolean(plan.isPopular);
 }

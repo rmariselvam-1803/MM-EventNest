@@ -4,6 +4,8 @@ import type {
   Seat,
   SeatZone,
   TicketOrder,
+  TravelAccommodationTier,
+  TravelTransportPreference,
 } from '../types';
 
 export interface BookingTotals {
@@ -181,5 +183,81 @@ export function verifyTicketScan(
     status: 'allowed',
     ticket: found,
     message: 'Entry Allowed — Valid ticket verified for gate admission.',
+  };
+}
+
+export interface TravelCustomizationEstimate {
+  baseTotal: number;
+  accommodationAdjustment: number;
+  transportAdjustment: number;
+  estimatedPrice: number | null;
+  requiresAdminApproval: boolean;
+  pricingReason: string;
+}
+
+const ACCOMMODATION_RANK: Record<TravelAccommodationTier, number> = {
+  budget: 1,
+  standard: 2,
+  luxury: 3,
+};
+
+function inferPackageRank(packageName: string): number {
+  const lower = packageName.trim().toLowerCase();
+  if (lower.includes('luxury') || lower.includes('royal')) return 3;
+  if (lower.includes('standard') || lower.includes('premium')) return 2;
+  return 1;
+}
+
+export function calculateTravelCustomizationEstimate(input: {
+  basePackagePrice: number;
+  packageName: string;
+  travellers: number;
+  accommodation: TravelAccommodationTier;
+  transportation: TravelTransportPreference;
+  additionalSightseeing: string;
+}): TravelCustomizationEstimate {
+  const travellers = Math.max(1, Math.floor(Number(input.travellers) || 1));
+  const baseTotal = Math.max(0, Math.round(input.basePackagePrice * travellers));
+  const pkgRank = inferPackageRank(input.packageName);
+  const accRank = ACCOMMODATION_RANK[input.accommodation];
+
+  let accommodationAdjustment = 0;
+  let requiresAdminApproval = false;
+  const reasons: string[] = [];
+
+  if (accRank > pkgRank) {
+    const perPersonUpgrade = accRank === 3 && pkgRank === 1 ? 5000 : accRank === 3 ? 3500 : 2000;
+    accommodationAdjustment = perPersonUpgrade * travellers;
+  } else if (accRank < pkgRank) {
+    requiresAdminApproval = true;
+    reasons.push('Custom accommodation tier change');
+  }
+
+  let transportAdjustment = 0;
+  if (input.transportation === 'private-sedan') {
+    transportAdjustment = pkgRank >= 2 ? 0 : 3500;
+  } else if (input.transportation === 'luxury-suv') {
+    transportAdjustment = pkgRank === 3 ? 0 : 7500;
+  } else if (input.transportation === 'custom-transfer') {
+    requiresAdminApproval = true;
+    reasons.push('Custom transport arrangement');
+  }
+
+  if (input.additionalSightseeing.trim().length > 0) {
+    requiresAdminApproval = true;
+    reasons.push('Additional sightseeing spots');
+  }
+
+  const calculatedTotal = baseTotal + accommodationAdjustment + transportAdjustment;
+
+  return {
+    baseTotal,
+    accommodationAdjustment,
+    transportAdjustment,
+    estimatedPrice: requiresAdminApproval ? null : calculatedTotal,
+    requiresAdminApproval,
+    pricingReason: requiresAdminApproval
+      ? `${reasons.join(' + ')} require admin quotation approval (base estimate ${calculatedTotal.toLocaleString('en-IN')}).`
+      : 'Instant estimated package total calculated from published rates.',
   };
 }

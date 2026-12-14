@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   CalendarCheck2,
+  Compass,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -23,12 +24,15 @@ import type {
   ServiceItem,
   ServicePlan,
   TicketOrder,
+  TravelCustomizationRequest,
+  TravelDestination,
 } from '../../types';
 import type { ScanVerificationResult } from '../../utils/bookingLogic';
 import { BrandLogo } from '../../components/BrandLogo';
 import { AdminOverview } from './AdminOverview';
 import { AdminBookings } from './AdminBookings';
 import { AdminServices } from './AdminServices';
+import { AdminTravel } from './AdminTravel';
 import { AdminConcerts } from './AdminConcerts';
 import { AdminQRScanner } from './AdminQRScanner';
 import { AdminInquiries } from './AdminInquiries';
@@ -36,6 +40,8 @@ import { AdminInquiries } from './AdminInquiries';
 interface AdminPortalProps {
   bookings: Booking[];
   services: ServiceItem[];
+  destinations?: TravelDestination[];
+  customizations?: TravelCustomizationRequest[];
   concerts: ConcertEvent[];
   tickets: TicketOrder[];
   inquiries?: ContactInquiry[];
@@ -55,6 +61,59 @@ interface AdminPortalProps {
   ) => void;
   onUpdateServicePlan: (serviceId: ServiceId, plan: ServicePlan) => void;
   onDeleteServicePlan?: (serviceId: ServiceId, planId: string) => void;
+  onUploadTravelImage?: (dataUrl: string) => Promise<string>;
+  onAddDestination?: (input: {
+    name: string;
+    duration: string;
+    region?: string;
+    tagline?: string;
+    description?: string;
+    image?: string;
+  }) => Promise<void> | void;
+  onUpdateDestination?: (
+    id: string,
+    updates: {
+      name?: string;
+      duration?: string;
+      region?: string;
+      tagline?: string;
+      description?: string;
+      image?: string;
+    }
+  ) => Promise<void> | void;
+  onDeleteDestination?: (id: string) => Promise<void> | void;
+  onAddDestinationPackage?: (
+    destId: string,
+    pkg: {
+      name: string;
+      subtitle?: string;
+      price: number;
+      duration?: string;
+      description: string;
+      features?: string[];
+      isPopular?: boolean;
+    }
+  ) => Promise<void> | void;
+  onUpdateDestinationPackage?: (
+    destId: string,
+    pkgId: string,
+    updates: {
+      name?: string;
+      subtitle?: string;
+      price?: number;
+      duration?: string;
+      description?: string;
+      features?: string[];
+      isPopular?: boolean;
+    }
+  ) => Promise<void> | void;
+  onDeleteDestinationPackage?: (destId: string, pkgId: string) => Promise<void> | void;
+  onReviewCustomization?: (
+    id: string,
+    status: 'approved' | 'rejected',
+    quotedPrice?: number,
+    adminNote?: string
+  ) => Promise<void> | void;
   onUpdateConcertPrices: (concertId: string, tierPrices: Record<SeatZone, number>) => void;
   onUpdateConcert?: (
     concertId: string,
@@ -79,6 +138,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[
   { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
   { id: 'bookings', label: 'Bookings Management', icon: CalendarCheck2 },
   { id: 'services', label: 'Services & Plans', icon: Sparkles },
+  { id: 'travel', label: 'Travel Destinations', icon: Compass },
   { id: 'concerts', label: 'Concerts & Tickets', icon: Music },
   { id: 'scanner', label: 'QR Gate Scanner', icon: QrCode },
   { id: 'inquiries', label: 'Contact Inquiries', icon: MessageSquare },
@@ -87,6 +147,8 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[
 export function AdminPortal({
   bookings,
   services,
+  destinations = [],
+  customizations = [],
   concerts,
   tickets,
   inquiries = [],
@@ -97,6 +159,14 @@ export function AdminPortal({
   onAddServicePlan = () => {},
   onUpdateServicePlan,
   onDeleteServicePlan = () => {},
+  onUploadTravelImage = async (d) => d,
+  onAddDestination = () => {},
+  onUpdateDestination = () => {},
+  onDeleteDestination = () => {},
+  onAddDestinationPackage = () => {},
+  onUpdateDestinationPackage = () => {},
+  onDeleteDestinationPackage = () => {},
+  onReviewCustomization = () => {},
   onUpdateConcertPrices,
   onUpdateConcert = () => {},
   onDeleteConcert = () => {},
@@ -260,9 +330,24 @@ export function AdminPortal({
           {activeTab === 'services' && (
             <AdminServices
               services={services}
+              onOpenTravelTab={() => setActiveTab('travel')}
               onAddPlan={onAddServicePlan}
               onUpdatePlan={onUpdateServicePlan}
               onDeletePlan={onDeleteServicePlan}
+            />
+          )}
+          {activeTab === 'travel' && (
+            <AdminTravel
+              destinations={destinations}
+              customizations={customizations}
+              onUploadImage={onUploadTravelImage}
+              onAddDestination={onAddDestination}
+              onUpdateDestination={onUpdateDestination}
+              onDeleteDestination={onDeleteDestination}
+              onAddPackage={onAddDestinationPackage}
+              onUpdatePackage={onUpdateDestinationPackage}
+              onDeletePackage={onDeleteDestinationPackage}
+              onReviewCustomization={onReviewCustomization}
             />
           )}
           {activeTab === 'concerts' && (

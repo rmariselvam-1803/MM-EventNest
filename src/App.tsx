@@ -17,19 +17,29 @@ import type {
   ServicePlan,
   TicketOrder,
   ToastMessage,
+  TravelAccommodationTier,
+  TravelCustomizationRequest,
+  TravelDestination,
+  TravelTransportPreference,
 } from './types';
 import { INITIAL_SERVICES } from './data/mockData';
+import { INITIAL_TRAVEL_DESTINATIONS } from '../server/travelSeed';
 import type { ScanVerificationResult } from './utils/bookingLogic';
 import {
   AdminUnauthorizedError,
   BackendUnavailableError,
   cancelCustomerBooking,
   createAdminConcert,
+  createAdminDestination,
+  createAdminDestinationPackage,
   createAdminServicePlan,
   createContactInquiry,
   createCustomerBooking,
+  createTravelCustomization,
   deleteAdminBooking,
   deleteAdminConcert,
+  deleteAdminDestination,
+  deleteAdminDestinationPackage,
   deleteAdminInquiry,
   deleteAdminServicePlan,
   fetchAdminDashboard,
@@ -38,11 +48,15 @@ import {
   loginAdmin,
   logoutAdmin,
   purchaseConcertTickets,
+  reviewAdminTravelCustomization,
   updateAdminBookingStatus,
   updateAdminConcert,
   updateAdminConcertPrices,
+  updateAdminDestination,
+  updateAdminDestinationPackage,
   updateAdminInquiryStatus,
   updateAdminServicePlan,
+  uploadTravelDestinationImage,
   verifyAdminTicket,
 } from './utils/adminApi';
 import { getPageFromPathname, getPathForPage, normalizePathname } from './utils/routing';
@@ -87,6 +101,8 @@ export default function App() {
   const [isTransitioning, setIsTransitioning] = useState(false);
 
   const [services, setServices] = useState<ServiceItem[]>(INITIAL_SERVICES);
+  const [destinations, setDestinations] = useState<TravelDestination[]>(INITIAL_TRAVEL_DESTINATIONS);
+  const [customizations, setCustomizations] = useState<TravelCustomizationRequest[]>([]);
   const [concerts, setConcerts] = useState<ConcertEvent[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [tickets, setTickets] = useState<TicketOrder[]>([]);
@@ -191,6 +207,8 @@ export default function App() {
     try {
       const data = await fetchAdminDashboard();
       setServices(data.services);
+      setDestinations(data.destinations ?? []);
+      setCustomizations(data.customizations ?? []);
       setConcerts(data.concerts);
       setBookings(data.bookings);
       setTickets(data.tickets);
@@ -264,6 +282,9 @@ export default function App() {
         Array.isArray(data.tickets)
       ) {
         setServices(data.services);
+        if (Array.isArray(data.destinations)) {
+          setDestinations(data.destinations);
+        }
         setConcerts(data.concerts);
         setBookings(data.bookings);
         setTickets(data.tickets);
@@ -617,6 +638,160 @@ export default function App() {
     }
   };
 
+  // --- Travel Destinations, Packages & Customizations Handlers ---
+  const handleSubmitTravelCustomization = async (input: {
+    destinationId: string;
+    packageId: string;
+    travellers: number;
+    accommodation: TravelAccommodationTier;
+    transportation: TravelTransportPreference;
+    additionalSightseeing: string;
+    preferredDate: string;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    notes?: string;
+  }): Promise<TravelCustomizationRequest> => {
+    const { request } = await createTravelCustomization(input);
+    setCustomizations((prev) => [request, ...prev]);
+    addToast(
+      'success',
+      request.requiresAdminApproval ? 'Quotation Request Submitted' : 'Custom Package Submitted',
+      `${request.id} — ${request.destinationName} (${request.packageName})`
+    );
+    return request;
+  };
+
+  const handleUploadTravelImage = async (dataUrl: string): Promise<string> => {
+    try {
+      const { imageUrl } = await uploadTravelDestinationImage(dataUrl);
+      addToast('success', 'Image Uploaded', 'Destination image uploaded successfully.');
+      return imageUrl;
+    } catch (err) {
+      handleAdminApiError(err, 'Image Upload Failed');
+      throw err;
+    }
+  };
+
+  const handleAddDestination = async (input: {
+    name: string;
+    duration: string;
+    region?: string;
+    tagline?: string;
+    description?: string;
+    image?: string;
+  }) => {
+    try {
+      const { destination } = await createAdminDestination(input);
+      setDestinations((prev) => [...prev, destination]);
+      addToast('success', 'Destination Added', `${destination.name} is now live.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add Destination');
+    }
+  };
+
+  const handleUpdateDestination = async (
+    id: string,
+    updates: {
+      name?: string;
+      duration?: string;
+      region?: string;
+      tagline?: string;
+      description?: string;
+      image?: string;
+    }
+  ) => {
+    try {
+      const { destination } = await updateAdminDestination(id, updates);
+      setDestinations((prev) => prev.map((d) => (d.id === id ? destination : d)));
+      addToast('success', 'Destination Updated', `${destination.name} changes are live.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Destination');
+    }
+  };
+
+  const handleDeleteDestination = async (id: string) => {
+    try {
+      await deleteAdminDestination(id);
+      setDestinations((prev) => prev.filter((d) => d.id !== id));
+      addToast('info', 'Destination Removed', 'Destination deleted from storefront.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Destination');
+    }
+  };
+
+  const handleAddDestinationPackage = async (
+    destId: string,
+    pkg: {
+      name: string;
+      subtitle?: string;
+      price: number;
+      duration?: string;
+      description: string;
+      features?: string[];
+      isPopular?: boolean;
+    }
+  ) => {
+    try {
+      const { destination } = await createAdminDestinationPackage(destId, pkg);
+      setDestinations((prev) => prev.map((d) => (d.id === destId ? destination : d)));
+      addToast('success', 'Package Added', `${pkg.name} package added to ${destination.name}.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add Package');
+    }
+  };
+
+  const handleUpdateDestinationPackage = async (
+    destId: string,
+    pkgId: string,
+    updates: {
+      name?: string;
+      subtitle?: string;
+      price?: number;
+      duration?: string;
+      description?: string;
+      features?: string[];
+      isPopular?: boolean;
+    }
+  ) => {
+    try {
+      const { destination } = await updateAdminDestinationPackage(destId, pkgId, updates);
+      setDestinations((prev) => prev.map((d) => (d.id === destId ? destination : d)));
+      addToast('success', 'Package Updated', `${destination.name} package pricing updated.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Package');
+    }
+  };
+
+  const handleDeleteDestinationPackage = async (destId: string, pkgId: string) => {
+    try {
+      const { destination } = await deleteAdminDestinationPackage(destId, pkgId);
+      setDestinations((prev) => prev.map((d) => (d.id === destId ? destination : d)));
+      addToast('info', 'Package Deleted', `Package removed from ${destination.name}.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Package');
+    }
+  };
+
+  const handleReviewCustomization = async (
+    id: string,
+    status: 'approved' | 'rejected',
+    quotedPrice?: number,
+    adminNote?: string
+  ) => {
+    try {
+      const { request } = await reviewAdminTravelCustomization(id, status, quotedPrice, adminNote);
+      setCustomizations((prev) => prev.map((c) => (c.id === id ? request : c)));
+      addToast(
+        status === 'approved' ? 'success' : 'warning',
+        status === 'approved' ? 'Quotation Approved' : 'Quotation Rejected',
+        `Request ${id} marked as ${status}.`
+      );
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Quotation');
+    }
+  };
+
   const handleVerifyTicket = async (rawCode: string): Promise<ScanVerificationResult> => {
     try {
       const data = await verifyAdminTicket(rawCode);
@@ -710,6 +885,8 @@ export default function App() {
           <AdminPortal
             bookings={bookings}
             services={services}
+            destinations={destinations}
+            customizations={customizations}
             concerts={concerts}
             tickets={tickets}
             inquiries={inquiries}
@@ -720,6 +897,14 @@ export default function App() {
             onAddServicePlan={handleAddServicePlan}
             onUpdateServicePlan={handleUpdateServicePlan}
             onDeleteServicePlan={handleDeleteServicePlan}
+            onUploadTravelImage={handleUploadTravelImage}
+            onAddDestination={handleAddDestination}
+            onUpdateDestination={handleUpdateDestination}
+            onDeleteDestination={handleDeleteDestination}
+            onAddDestinationPackage={handleAddDestinationPackage}
+            onUpdateDestinationPackage={handleUpdateDestinationPackage}
+            onDeleteDestinationPackage={handleDeleteDestinationPackage}
+            onReviewCustomization={handleReviewCustomization}
             onUpdateConcertPrices={handleUpdateConcertPrices}
             onUpdateConcert={handleUpdateConcert}
             onDeleteConcert={handleDeleteConcert}
@@ -757,6 +942,7 @@ export default function App() {
             {currentPage === 'home' && (
               <HomePage
                 services={services}
+                destinations={destinations}
                 concerts={concerts}
                 activeBookingsCount={bookings.filter((b) => b.status !== 'cancelled').length}
                 bookedSeatsCount={tickets.reduce((sum, t) => sum + t.seatIds.length, 0)}
@@ -770,6 +956,7 @@ export default function App() {
             {currentPage === 'services' && (
               <ServicesPage
                 services={services}
+                destinations={destinations}
                 onSelectService={handleSelectService}
                 onStartBooking={handleStartBooking}
               />
@@ -778,15 +965,18 @@ export default function App() {
             {currentPage === 'service-detail' && (
               <ServiceDetailPage
                 service={activeService}
+                destinations={destinations}
                 onBack={() => navigateTo('services')}
                 onBookPlan={handleStartBooking}
                 onNavigate={(page) => navigateTo(page)}
+                onSubmitTravelCustomization={handleSubmitTravelCustomization}
               />
             )}
 
             {currentPage === 'book' && (
               <BookingFormPage
                 services={services}
+                destinations={destinations}
                 initialServiceId={bookingInit.serviceId}
                 initialPlanId={bookingInit.planId}
                 onCompleteBooking={handleCompleteBooking}

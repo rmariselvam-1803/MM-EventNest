@@ -6,9 +6,11 @@ import { Navbar } from './Navbar.tsx';
 import { Footer } from './Footer.tsx';
 import { FloatingWhatsApp } from './FloatingWhatsApp.tsx';
 import { ContactPage } from '../pages/ContactPage.tsx';
+import { ServiceDetailPage } from '../pages/ServiceDetailPage.tsx';
 import { AdminLoginPage } from '../pages/admin/AdminLoginPage.tsx';
 import { AdminPortal } from '../pages/admin/AdminPortal.tsx';
 import { INITIAL_SERVICES } from '../data/mockData.ts';
+import { INITIAL_TRAVEL_DESTINATIONS } from '../../server/travelSeed.ts';
 import { getPageFromPathname, getPathForPage, isAdminRoutePath } from '../utils/routing.ts';
 
 test('Navbar renders Home first, keeps customer nav order, and has zero Admin buttons', () => {
@@ -120,11 +122,38 @@ test('AdminPortal renders admin tabs, empty real-data states, and secure Logout 
   assert.ok(html.includes('Dashboard Overview'));
   assert.ok(html.includes('Bookings Management'));
   assert.ok(html.includes('Services &amp; Plans'));
+  assert.ok(html.includes('Travel Destinations'));
   assert.ok(html.includes('Concerts &amp; Tickets'));
   assert.ok(html.includes('QR Gate Scanner'));
   assert.ok(html.includes('Contact Inquiries'));
   assert.ok(html.includes('No Revenue Recorded Yet'));
   assert.ok(html.includes('Logout'));
+});
+
+test('Travel ServiceDetailPage renders all 10 unique destinations with dedicated images and packages', () => {
+  const travelService = INITIAL_SERVICES.find((s) => s.id === 'travel')!;
+  const html = renderToStaticMarkup(
+    createElement(ServiceDetailPage, {
+      service: travelService,
+      destinations: INITIAL_TRAVEL_DESTINATIONS,
+      onBack: () => {},
+      onBookPlan: () => {},
+      onNavigate: () => {},
+      onSubmitTravelCustomization: async () => {
+        throw new Error('not called');
+      },
+    })
+  );
+
+  for (const dest of INITIAL_TRAVEL_DESTINATIONS) {
+    assert.ok(html.includes(dest.name), `Missing destination ${dest.name}`);
+    assert.ok(html.includes(dest.image), `Missing dedicated image ${dest.image}`);
+  }
+  assert.ok(html.includes('Economy'));
+  assert.ok(html.includes('Standard'));
+  assert.ok(html.includes('Luxury'));
+  assert.ok(html.includes('Customize Package'));
+  assert.equal(html.includes('service_travel_retreat_1796882842571.jpg'), false);
 });
 
 test('routing helpers map public and admin paths accurately', () => {

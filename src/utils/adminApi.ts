@@ -9,6 +9,10 @@ import type {
   ServiceItem,
   ServicePlan,
   TicketOrder,
+  TravelAccommodationTier,
+  TravelCustomizationRequest,
+  TravelDestination,
+  TravelTransportPreference,
 } from '../types';
 import type { ScanVerificationResult } from './bookingLogic';
 
@@ -28,12 +32,14 @@ export class BackendUnavailableError extends Error {
 
 export interface StorefrontPayload {
   services: ServiceItem[];
+  destinations: TravelDestination[];
   concerts: ConcertEvent[];
   bookings: Booking[];
   tickets: TicketOrder[];
 }
 
 export interface AdminDashboardPayload extends StorefrontPayload {
+  customizations: TravelCustomizationRequest[];
   inquiries: ContactInquiry[];
   scanLogs: ScanLogEntry[];
 }
@@ -118,6 +124,28 @@ export async function createContactInquiry(input: {
     body: JSON.stringify(input),
   });
   return parseJsonResponse<{ inquiry: ContactInquiry }>(res);
+}
+
+export async function createTravelCustomization(input: {
+  destinationId: string;
+  packageId: string;
+  travellers: number;
+  accommodation: TravelAccommodationTier;
+  transportation: TravelTransportPreference;
+  additionalSightseeing: string;
+  preferredDate: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  notes?: string;
+}): Promise<{ request: TravelCustomizationRequest }> {
+  const res = await fetch('/api/travel/customizations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(input),
+  });
+  return parseJsonResponse<{ request: TravelCustomizationRequest }>(res);
 }
 
 export async function fetchAdminSession(): Promise<AdminSessionPayload> {
@@ -349,4 +377,137 @@ export async function deleteAdminInquiry(id: string): Promise<{ deleted: boolean
     credentials: 'include',
   });
   return parseJsonResponse<{ deleted: boolean; id: string }>(res);
+}
+
+export async function uploadTravelDestinationImage(dataUrl: string): Promise<{ imageUrl: string }> {
+  const res = await fetch('/api/admin/travel/upload-image', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ dataUrl }),
+  });
+  return parseJsonResponse<{ imageUrl: string }>(res);
+}
+
+export async function createAdminDestination(input: {
+  name: string;
+  duration: string;
+  region?: string;
+  tagline?: string;
+  description?: string;
+  image?: string;
+}): Promise<{ destination: TravelDestination }> {
+  const res = await fetch('/api/admin/travel/destinations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(input),
+  });
+  return parseJsonResponse<{ destination: TravelDestination }>(res);
+}
+
+export async function updateAdminDestination(
+  id: string,
+  updates: {
+    name?: string;
+    duration?: string;
+    region?: string;
+    tagline?: string;
+    description?: string;
+    image?: string;
+  }
+): Promise<{ destination: TravelDestination }> {
+  const res = await fetch(`/api/admin/travel/destinations/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(updates),
+  });
+  return parseJsonResponse<{ destination: TravelDestination }>(res);
+}
+
+export async function deleteAdminDestination(id: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/admin/travel/destinations/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  return parseJsonResponse<{ deleted: boolean; id: string }>(res);
+}
+
+export async function createAdminDestinationPackage(
+  destinationId: string,
+  pkg: {
+    name: string;
+    subtitle?: string;
+    price: number;
+    duration?: string;
+    description: string;
+    features?: string[];
+    isPopular?: boolean;
+  }
+): Promise<{ destination: TravelDestination }> {
+  const res = await fetch(
+    `/api/admin/travel/destinations/${encodeURIComponent(destinationId)}/packages`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(pkg),
+    }
+  );
+  return parseJsonResponse<{ destination: TravelDestination }>(res);
+}
+
+export async function updateAdminDestinationPackage(
+  destinationId: string,
+  packageId: string,
+  updates: {
+    name?: string;
+    subtitle?: string;
+    price?: number;
+    duration?: string;
+    description?: string;
+    features?: string[];
+    isPopular?: boolean;
+  }
+): Promise<{ destination: TravelDestination }> {
+  const res = await fetch(
+    `/api/admin/travel/destinations/${encodeURIComponent(destinationId)}/packages/${encodeURIComponent(packageId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(updates),
+    }
+  );
+  return parseJsonResponse<{ destination: TravelDestination }>(res);
+}
+
+export async function deleteAdminDestinationPackage(
+  destinationId: string,
+  packageId: string
+): Promise<{ destination: TravelDestination }> {
+  const res = await fetch(
+    `/api/admin/travel/destinations/${encodeURIComponent(destinationId)}/packages/${encodeURIComponent(packageId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    }
+  );
+  return parseJsonResponse<{ destination: TravelDestination }>(res);
+}
+
+export async function reviewAdminTravelCustomization(
+  id: string,
+  status: 'approved' | 'rejected',
+  quotedPrice?: number,
+  adminNote?: string
+): Promise<{ request: TravelCustomizationRequest }> {
+  const res = await fetch(`/api/admin/travel/customizations/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ status, quotedPrice, adminNote }),
+  });
+  return parseJsonResponse<{ request: TravelCustomizationRequest }>(res);
 }

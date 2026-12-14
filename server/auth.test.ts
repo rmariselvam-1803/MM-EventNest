@@ -349,6 +349,71 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
   const storefrontAfterDel = await invokeExpress(app, 'GET', '/api/storefront');
   assert.equal(storefrontAfterDel.json<{ bookings: unknown[] }>().bookings.length, 0);
 
+  // 8b. Travel destinations seed (10 unique destinations, 3 packages each, dedicated images) + CRUD + Customization
+  const destRes = await invokeExpress(app, 'GET', '/api/travel/destinations');
+  assert.equal(destRes.status, 200);
+  const destPayload = destRes.json<{
+    destinations: Array<{
+      id: string;
+      name: string;
+      image: string;
+      packages: Array<{ id: string; name: string; price: number }>;
+    }>;
+  }>();
+  assert.equal(destPayload.destinations.length, 10);
+  const uniqueImages = new Set(destPayload.destinations.map((d) => d.image));
+  assert.equal(uniqueImages.size, 10, 'Every destination must have its own unique image');
+  for (const dest of destPayload.destinations) {
+    assert.deepEqual(
+      dest.packages.map((p) => p.name),
+      ['Economy', 'Standard', 'Luxury']
+    );
+  }
+
+  // Prevent duplicate destination
+  const dupDest = await invokeExpress(app, 'POST', '/api/admin/travel/destinations', {
+    headers: { Cookie: cookiePair },
+    body: { name: 'Ooty', duration: '3 Days / 2 Nights' },
+  });
+  assert.equal(dupDest.status, 409);
+
+  // Customer customization request -> saved in backend -> Admin approves quotation
+  const custRes = await invokeExpress(app, 'POST', '/api/travel/customizations', {
+    body: {
+      destinationId: 'dest-ooty',
+      packageId: 'ooty-standard',
+      travellers: 4,
+      accommodation: 'luxury',
+      transportation: 'luxury-suv',
+      additionalSightseeing: 'Mudumalai Safari',
+      preferredDate: '2027-04-10',
+      customerName: 'Karthik',
+      customerEmail: 'karthik@example.com',
+      customerPhone: '8270365531',
+    },
+  });
+  assert.equal(custRes.status, 201);
+  const createdCust = custRes.json<{
+    request: { id: string; requiresAdminApproval: boolean; status: string };
+  }>().request;
+  assert.equal(createdCust.requiresAdminApproval, true);
+  assert.equal(createdCust.status, 'pending_quote');
+
+  const reviewRes = await invokeExpress(
+    app,
+    'PATCH',
+    `/api/admin/travel/customizations/${createdCust.id}`,
+    {
+      headers: { Cookie: cookiePair },
+      body: { status: 'approved', quotedPrice: 62000, adminNote: 'Includes Mudumalai jeep pass' },
+    }
+  );
+  assert.equal(reviewRes.status, 200);
+  assert.equal(
+    reviewRes.json<{ request: { status: string; quotedPrice: number } }>().request.quotedPrice,
+    62000
+  );
+
   // 9. Logout destroys server session and clears cookie; replaying old cookie fails
   const logoutRes = await invokeExpress(app, 'POST', '/api/admin/logout', {
     headers: { Cookie: cookiePair },

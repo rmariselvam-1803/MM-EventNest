@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import express, { type Express, type Request, type Response } from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +38,11 @@ function getClientIp(req: Request): string {
 export async function createServerApp(options: ServerOptions = {}): Promise<Express> {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
-  const store = options.store ?? new EventNestStore();
+  const store =
+    options.store ??
+    new EventNestStore({ dbPath: path.resolve(__dirname, 'server/database.json') });
+  const uploadsDir = path.resolve(__dirname, 'uploads');
+  fs.mkdirSync(uploadsDir, { recursive: true });
   const isProd =
     options.isProduction ??
     (process.env.NODE_ENV === 'production' || process.argv.includes('--prod'));
@@ -51,7 +56,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     next();
   });
 
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '8mb' }));
+  app.use('/uploads', express.static(uploadsDir));
 
   // Health & Public Storefront APIs
   app.get('/api/health', (_req, res) => {
@@ -97,6 +103,20 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
       return;
     }
     res.status(201).json({ inquiry: result.inquiry });
+  });
+
+  app.get('/api/travel/destinations', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ destinations: store.getDestinations() });
+  });
+
+  app.post('/api/travel/customizations', (req, res) => {
+    const result = store.addTravelCustomization(req.body);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ request: result.request });
   });
 
   // Admin Authentication Endpoints
@@ -360,6 +380,138 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
         return;
       }
       res.json({ deleted: true, id: req.params.id });
+    }
+  );
+
+  // Admin Travel Destinations, Packages, Image Upload & Quotations
+  app.post(
+    '/api/admin/travel/upload-image',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
+      const match = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) {
+        res.status(400).json({ error: 'Please upload a valid JPG, PNG, or WebP image.' });
+        return;
+      }
+      const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+      const buffer = Buffer.from(match[2], 'base64');
+      if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+        res.status(400).json({ error: 'Image size must be under 5 MB.' });
+        return;
+      }
+      const filename = `dest-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+      fs.writeFileSync(path.join(uploadsDir, filename), buffer);
+      res.status(201).json({ imageUrl: `/uploads/${filename}` });
+    }
+  );
+
+  app.post(
+    '/api/admin/travel/destinations',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const result = store.addDestination(req.body);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ destination: result.destination });
+    }
+  );
+
+  app.patch(
+    '/api/admin/travel/destinations/:id',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const result = store.updateDestination(req.params.id, req.body);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ destination: result.destination });
+    }
+  );
+
+  app.delete(
+    '/api/admin/travel/destinations/:id',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const deleted = store.deleteDestination(req.params.id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Destination not found.' });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.id });
+    }
+  );
+
+  app.post(
+    '/api/admin/travel/destinations/:id/packages',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const updated = store.addDestinationPackage(req.params.id, req.body);
+      if (!updated) {
+        res.status(400).json({ error: 'Unable to add package to destination.' });
+        return;
+      }
+      res.status(201).json({ destination: updated });
+    }
+  );
+
+  app.patch(
+    '/api/admin/travel/destinations/:id/packages/:pkgId',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const updated = store.updateDestinationPackage(req.params.id, req.params.pkgId, req.body);
+      if (!updated) {
+        res.status(404).json({ error: 'Destination or package not found.' });
+        return;
+      }
+      res.json({ destination: updated });
+    }
+  );
+
+  app.delete(
+    '/api/admin/travel/destinations/:id/packages/:pkgId',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const updated = store.deleteDestinationPackage(req.params.id, req.params.pkgId);
+      if (!updated) {
+        res.status(404).json({ error: 'Destination or package not found.' });
+        return;
+      }
+      res.json({ destination: updated });
+    }
+  );
+
+  app.patch(
+    '/api/admin/travel/customizations/:id',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const status = req.body?.status;
+      if (status !== 'approved' && status !== 'rejected') {
+        res.status(400).json({ error: 'Status must be approved or rejected.' });
+        return;
+      }
+      const updated = store.reviewTravelCustomization(
+        req.params.id,
+        status,
+        req.body?.quotedPrice,
+        req.body?.adminNote
+      );
+      if (!updated) {
+        res.status(404).json({ error: 'Customization request not found.' });
+        return;
+      }
+      res.json({ request: updated });
     }
   );
 
