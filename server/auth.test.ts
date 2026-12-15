@@ -188,70 +188,29 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
     isProduction: false,
   });
 
-  // Add simple fallback for /admin/login in test mode where Vite/dist isn't mounted
-  app.get('/admin/login', (_req, res) => {
-    res.status(200).send('admin-login-page');
+  // Add simple fallback for /admin in test mode where Vite/dist isn't mounted
+  app.get('/admin', (_req, res) => {
+    res.status(200).send('admin-dashboard');
   });
 
-  // 1. Unauthenticated GET /admin -> 302 redirect to /admin/login
-  const adminRedirect = await invokeExpress(app, 'GET', '/admin');
-  assert.equal(adminRedirect.status, 302);
-  assert.equal(adminRedirect.headers.location, '/admin/login');
-  assert.match(String(adminRedirect.headers['cache-control'] || ''), /no-store/);
+  // 1. Direct GET /admin opens directly without redirecting to /admin/login
+  const adminAccess = await invokeExpress(app, 'GET', '/admin');
+  assert.equal(adminAccess.status, 200);
+  assert.match(String(adminAccess.headers['cache-control'] || ''), /no-store/);
 
-  // 2. Unauthenticated GET /admin/bookings -> 302 redirect to /admin/login
-  const subAdminRedirect = await invokeExpress(app, 'GET', '/admin/bookings');
-  assert.equal(subAdminRedirect.status, 302);
-  assert.equal(subAdminRedirect.headers.location, '/admin/login');
+  // 2. Visiting /admin/login redirects straight to /admin
+  const loginRedirect = await invokeExpress(app, 'GET', '/admin/login');
+  assert.equal(loginRedirect.status, 302);
+  assert.equal(loginRedirect.headers.location, '/admin');
 
-  // 3. Unauthenticated admin API routes return 401
-  const unauthDash = await invokeExpress(app, 'GET', '/api/admin/dashboard');
-  assert.equal(unauthDash.status, 401);
-
-  const unauthMutate = await invokeExpress(app, 'PATCH', '/api/admin/bookings/MMB-2026-4118/status', {
-    body: { status: 'confirmed' },
-  });
-  assert.equal(unauthMutate.status, 401);
-
-  // 4. Session check reports false initially
+  // 3. Admin session endpoint reports direct access enabled and dashboard loads without login gate
   const initialSession = await invokeExpress(app, 'GET', '/api/admin/session');
-  assert.deepEqual(initialSession.json(), { authenticated: false });
+  assert.deepEqual(initialSession.json(), { authenticated: true, username: 'admin' });
 
-  // 5. Invalid login fails with 401 and no session cookie
-  const badLogin = await invokeExpress(app, 'POST', '/api/admin/login', {
-    body: { username: 'eventadmin', password: 'wrong' },
-  });
-  assert.equal(badLogin.status, 401);
-  assert.equal(badLogin.headers['set-cookie'], undefined);
+  const cookiePair = '';
 
-  // 6. Valid login succeeds and sets HttpOnly SameSite=Lax cookie
-  const goodLogin = await invokeExpress(app, 'POST', '/api/admin/login', {
-    body: { username: 'eventadmin', password: 'SuperSecret#99' },
-  });
-  assert.equal(goodLogin.status, 200);
-  const rawSetCookie = goodLogin.headers['set-cookie'];
-  const setCookie = Array.isArray(rawSetCookie) ? rawSetCookie[0] : rawSetCookie || '';
-  assert.ok(setCookie.includes(`${SESSION_COOKIE_NAME}=`));
-  assert.ok(setCookie.includes('HttpOnly'));
-  assert.ok(setCookie.includes('SameSite=Lax'));
-  const cookiePair = setCookie.split(';')[0];
-
-  // 7. Authenticated session check & /admin/login redirects to /admin
-  const authSession = await invokeExpress(app, 'GET', '/api/admin/session', {
-    headers: { Cookie: cookiePair },
-  });
-  assert.deepEqual(authSession.json(), { authenticated: true, username: 'eventadmin' });
-
-  const loginRedirectWhenAuthed = await invokeExpress(app, 'GET', '/admin/login', {
-    headers: { Cookie: cookiePair },
-  });
-  assert.equal(loginRedirectWhenAuthed.status, 302);
-  assert.equal(loginRedirectWhenAuthed.headers.location, '/admin');
-
-  // 8. Authenticated dashboard starts empty of sample data & syncs real website/admin CRUD
-  const dashRes = await invokeExpress(app, 'GET', '/api/admin/dashboard', {
-    headers: { Cookie: cookiePair },
-  });
+  // 4. Dashboard starts empty of sample data & syncs real website/admin CRUD directly
+  const dashRes = await invokeExpress(app, 'GET', '/api/admin/dashboard');
   assert.equal(dashRes.status, 200);
   const dashData = dashRes.json<{
     bookings: unknown[];
@@ -618,26 +577,9 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
     850000
   );
 
-  // 9. Logout destroys server session and clears cookie; replaying old cookie fails
-  const logoutRes = await invokeExpress(app, 'POST', '/api/admin/logout', {
-    headers: { Cookie: cookiePair },
-  });
-  assert.equal(logoutRes.status, 200);
-  const logoutCookie = Array.isArray(logoutRes.headers['set-cookie'])
-    ? logoutRes.headers['set-cookie'][0]
-    : logoutRes.headers['set-cookie'] || '';
-  assert.match(logoutCookie, /Max-Age=0/);
-
-  const replayDash = await invokeExpress(app, 'GET', '/api/admin/dashboard', {
-    headers: { Cookie: cookiePair },
-  });
-  assert.equal(replayDash.status, 401);
-
-  const replayAdminRoute = await invokeExpress(app, 'GET', '/admin', {
-    headers: { Cookie: cookiePair },
-  });
-  assert.equal(replayAdminRoute.status, 302);
-  assert.equal(replayAdminRoute.headers.location, '/admin/login');
+  // 9. Verify /admin remains directly accessible without login redirect
+  const directAdminCheck = await invokeExpress(app, 'GET', '/admin');
+  assert.equal(directAdminCheck.status, 200);
 });
 
 test('EventNestStore integrates with SupabaseBackendBridge for startup hydration and write-through sync', async () => {

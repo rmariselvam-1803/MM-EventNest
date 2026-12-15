@@ -7,7 +7,6 @@ import { Footer } from './Footer.tsx';
 import { FloatingWhatsApp } from './FloatingWhatsApp.tsx';
 import { ContactPage } from '../pages/ContactPage.tsx';
 import { ServiceDetailPage } from '../pages/ServiceDetailPage.tsx';
-import { AdminLoginPage } from '../pages/admin/AdminLoginPage.tsx';
 import { AdminPortal } from '../pages/admin/AdminPortal.tsx';
 import { INITIAL_SERVICES } from '../data/mockData.ts';
 import { INITIAL_TRAVEL_DESTINATIONS } from '../../server/travelSeed.ts';
@@ -95,23 +94,7 @@ test('ContactPage and FloatingWhatsApp render permanent admin office details wit
   assert.ok(waHtml.includes('WhatsApp'));
 });
 
-test('AdminLoginPage renders Username, Password, and Login button without leaked credentials', () => {
-  const html = renderToStaticMarkup(
-    createElement(AdminLoginPage, {
-      onLoginSuccess: () => {},
-      onSubmitCredentials: async () => ({ username: 'admin' }),
-      onBackToSite: () => {},
-    })
-  );
-
-  assert.ok(html.includes('Admin Login'));
-  assert.ok(html.includes('id="admin-username"'));
-  assert.ok(html.includes('id="admin-password"'));
-  assert.ok(html.includes('>Login<') || html.includes('Login</button>'));
-  assert.equal(html.includes('EventNest@2026!'), false);
-});
-
-test('AdminPortal renders admin tabs, empty real-data states, and secure Logout option', () => {
+test('AdminPortal renders admin tabs directly without login or logout controls', () => {
   const html = renderToStaticMarkup(
     createElement(AdminPortal, {
       bookings: [],
@@ -120,14 +103,12 @@ test('AdminPortal renders admin tabs, empty real-data states, and secure Logout 
       tickets: [],
       inquiries: [],
       scanLogs: [],
-      adminUsername: 'admin',
       onUpdateBookingStatus: () => {},
       onUpdateServicePlan: () => {},
       onUpdateConcertPrices: () => {},
       onAddConcert: () => {},
       onVerifyTicket: () => ({ status: 'not_found' as const, message: '' }),
       onExitAdmin: () => {},
-      onLogout: () => {},
     })
   );
 
@@ -139,8 +120,8 @@ test('AdminPortal renders admin tabs, empty real-data states, and secure Logout 
   assert.ok(html.includes('QR Gate Scanner'));
   assert.ok(html.includes('Office &amp; Location'));
   assert.ok(html.includes('Contact Inquiries'));
-  assert.ok(html.includes('No Revenue Recorded Yet'));
-  assert.ok(html.includes('Logout'));
+  assert.ok(html.includes('Return to Customer Site'));
+  assert.equal(html.includes('Logout'), false);
 });
 
 test('Travel ServiceDetailPage renders all 10 unique destinations with dedicated images and packages', () => {
@@ -176,7 +157,7 @@ test('routing helpers map public and admin paths accurately', () => {
   assert.equal(getPageFromPathname('/contact'), 'contact');
   assert.equal(getPageFromPathname('/admin'), 'admin');
   assert.equal(getPageFromPathname('/admin/'), 'admin');
-  assert.equal(getPageFromPathname('/admin/login'), 'admin-login');
+  assert.equal(getPageFromPathname('/admin/login'), 'admin');
   assert.equal(getPageFromPathname('/unknown-route'), 'home');
   assert.equal(getPathForPage('home'), '/');
   assert.equal(getPathForPage('admin'), '/admin');

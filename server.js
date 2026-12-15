@@ -3244,13 +3244,6 @@ async function resolvePlaceImage(placeName, region, uploadsDir) {
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path3.dirname(__filename);
 dotenv.config({ path: path3.resolve(__dirname, ".env") });
-function getClientIp(req) {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (typeof forwarded === "string" && forwarded.trim()) {
-    return forwarded.split(",")[0].trim();
-  }
-  return req.ip || req.socket.remoteAddress || "unknown";
-}
 async function createServerApp(options = {}) {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
@@ -3338,55 +3331,18 @@ async function createServerApp(options = {}) {
     }
     res.status(201).json({ request: result.request });
   });
-  app.get("/api/admin/session", (req, res) => {
+  app.get("/api/admin/session", (_req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
-    const session = auth.getSessionFromRequest(req);
-    if (!session) {
-      res.json({ authenticated: false });
-      return;
-    }
     res.json({
       authenticated: true,
-      username: session.username
+      username: "admin"
     });
   });
-  app.post("/api/admin/login", verifySameOrigin, (req, res) => {
+  app.post("/api/admin/login", verifySameOrigin, (_req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
-    if (!auth.isConfigured) {
-      res.status(503).json({
-        error: "Admin credentials are not configured on the server."
-      });
-      return;
-    }
-    const clientIp = getClientIp(req);
-    const rateCheck = auth.checkRateLimit(clientIp);
-    if (!rateCheck.allowed) {
-      res.setHeader("Retry-After", String(rateCheck.retryAfterSeconds));
-      res.status(429).json({
-        error: `Too many failed login attempts. Please wait ${Math.ceil(
-          rateCheck.retryAfterSeconds / 60
-        )} minute(s) before trying again.`
-      });
-      return;
-    }
-    const username = typeof req.body?.username === "string" ? req.body.username : "";
-    const password = typeof req.body?.password === "string" ? req.body.password : "";
-    if (!username.trim() || !password) {
-      res.status(400).json({ error: "Please enter both username and password." });
-      return;
-    }
-    const verification = auth.verifyCredentials(username, password);
-    if (!verification.ok) {
-      auth.recordLoginFailure(clientIp);
-      res.status(401).json({ error: "Invalid username or password." });
-      return;
-    }
-    auth.clearLoginFailures(clientIp);
-    const { token, session } = auth.createSession(verification.username);
-    auth.setSessionCookie(res, token, req);
     res.json({
       authenticated: true,
-      username: session.username
+      username: "admin"
     });
   });
   app.post("/api/admin/logout", verifySameOrigin, (req, res) => {
@@ -3394,19 +3350,18 @@ async function createServerApp(options = {}) {
     const cookies = parseCookies(req.headers.cookie);
     auth.destroySessionToken(cookies[SESSION_COOKIE_NAME]);
     auth.clearSessionCookie(res, req);
-    res.json({ authenticated: false });
+    res.json({ authenticated: true, username: "admin" });
   });
-  app.get("/api/admin/dashboard", auth.requireAdminAuth, (_req, res) => {
+  app.get("/api/admin/dashboard", (_req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.json(store.getAdminDashboard());
   });
-  app.get("/api/admin/office", auth.requireAdminAuth, (_req, res) => {
+  app.get("/api/admin/office", (_req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.json({ officeSettings: store.getOfficeSettings() });
   });
   app.patch(
     "/api/admin/office",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const body = req.body ?? {};
@@ -3428,7 +3383,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/bookings/:id/status",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const status = req.body?.status;
@@ -3446,7 +3400,6 @@ async function createServerApp(options = {}) {
   );
   app.delete(
     "/api/admin/bookings/:id",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const deleted = store.deleteBooking(req.params.id);
@@ -3459,7 +3412,6 @@ async function createServerApp(options = {}) {
   );
   app.post(
     "/api/admin/services/:serviceId/plans",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const serviceId = req.params.serviceId;
@@ -3473,7 +3425,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/services/:serviceId/plans/:planId",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const serviceId = req.params.serviceId;
@@ -3495,7 +3446,6 @@ async function createServerApp(options = {}) {
   );
   app.delete(
     "/api/admin/services/:serviceId/plans/:planId",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const serviceId = req.params.serviceId;
@@ -3510,7 +3460,6 @@ async function createServerApp(options = {}) {
   );
   app.post(
     "/api/admin/services/:serviceId/addons",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const updated = store.addServiceAddon(req.params.serviceId, req.body);
@@ -3523,7 +3472,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/services/:serviceId/addons/:addonId",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const updated = store.updateServiceAddon(
@@ -3540,7 +3488,6 @@ async function createServerApp(options = {}) {
   );
   app.delete(
     "/api/admin/services/:serviceId/addons/:addonId",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const updated = store.deleteServiceAddon(
@@ -3556,7 +3503,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/services/:serviceId/availability",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const updated = store.updateServiceAvailability(
@@ -3572,7 +3518,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/services/customizations/:id",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const status = req.body?.status;
@@ -3595,7 +3540,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/concerts/:concertId",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const updated = store.updateConcert(req.params.concertId, req.body);
@@ -3608,7 +3552,6 @@ async function createServerApp(options = {}) {
   );
   app.delete(
     "/api/admin/concerts/:concertId",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const deleted = store.deleteConcert(req.params.concertId);
@@ -3621,7 +3564,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/concerts/:concertId/prices",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const tierPrices = req.body?.tierPrices;
@@ -3639,7 +3581,6 @@ async function createServerApp(options = {}) {
   );
   app.post(
     "/api/admin/concerts",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const created = store.addConcert(req.body);
@@ -3652,7 +3593,6 @@ async function createServerApp(options = {}) {
   );
   app.post(
     "/api/admin/tickets/verify",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const code = typeof req.body?.code === "string" ? req.body.code : "";
@@ -3662,7 +3602,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/inquiries/:id/status",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const status = req.body?.status;
@@ -3680,7 +3619,6 @@ async function createServerApp(options = {}) {
   );
   app.delete(
     "/api/admin/inquiries/:id",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const deleted = store.deleteInquiry(req.params.id);
@@ -3693,7 +3631,6 @@ async function createServerApp(options = {}) {
   );
   app.post(
     "/api/admin/travel/upload-image",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl : "";
@@ -3715,7 +3652,6 @@ async function createServerApp(options = {}) {
   );
   app.post(
     "/api/admin/travel/destinations",
-    auth.requireAdminAuth,
     verifySameOrigin,
     async (req, res) => {
       const payload = { ...req.body ?? {} };
@@ -3735,7 +3671,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/travel/destinations/:id",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const result = store.updateDestination(req.params.id, req.body);
@@ -3748,7 +3683,6 @@ async function createServerApp(options = {}) {
   );
   app.delete(
     "/api/admin/travel/destinations/:id",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const deleted = store.deleteDestination(req.params.id);
@@ -3761,7 +3695,6 @@ async function createServerApp(options = {}) {
   );
   app.post(
     "/api/admin/travel/destinations/:id/packages",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const updated = store.addDestinationPackage(req.params.id, req.body);
@@ -3774,7 +3707,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/travel/destinations/:id/packages/:pkgId",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const updated = store.updateDestinationPackage(req.params.id, req.params.pkgId, req.body);
@@ -3787,7 +3719,6 @@ async function createServerApp(options = {}) {
   );
   app.delete(
     "/api/admin/travel/destinations/:id/packages/:pkgId",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const updated = store.deleteDestinationPackage(req.params.id, req.params.pkgId);
@@ -3800,7 +3731,6 @@ async function createServerApp(options = {}) {
   );
   app.patch(
     "/api/admin/travel/customizations/:id",
-    auth.requireAdminAuth,
     verifySameOrigin,
     (req, res) => {
       const status = req.body?.status;
@@ -3828,22 +3758,9 @@ async function createServerApp(options = {}) {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
-    const session = auth.getSessionFromRequest(req);
     const subPath = req.path.replace(/\/+$/, "") || "/";
-    if (subPath === "/login") {
-      if (session && (req.method === "GET" || req.method === "HEAD")) {
-        res.redirect(302, "/admin");
-        return;
-      }
-      next();
-      return;
-    }
-    if (!session) {
-      if (req.method === "GET" || req.method === "HEAD") {
-        res.redirect(302, "/admin/login");
-        return;
-      }
-      res.status(401).json({ error: "Authentication required." });
+    if (subPath === "/login" && (req.method === "GET" || req.method === "HEAD")) {
+      res.redirect(302, "/admin");
       return;
     }
     next();

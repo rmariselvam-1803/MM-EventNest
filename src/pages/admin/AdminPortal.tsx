@@ -333,17 +333,9 @@ export function AdminPortal({
             <button
               type="button"
               onClick={onExitAdmin}
-              className="hidden sm:inline-flex px-4 py-2 rounded-xl text-xs font-semibold text-[#1E1B4B] border border-[#1E1B4B]/15 hover:bg-[#FAF8F5] whitespace-nowrap"
+              className="inline-flex px-4 py-2 rounded-xl text-xs font-semibold text-[#1E1B4B] border border-[#1E1B4B]/15 hover:bg-[#FAF8F5] whitespace-nowrap"
             >
               Customer Storefront
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-[#DC2626] bg-[#DC2626]/8 border border-[#DC2626]/20 hover:bg-[#DC2626] hover:text-white transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              Logout
             </button>
           </div>
         </header>
