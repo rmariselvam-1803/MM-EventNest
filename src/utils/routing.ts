@@ -33,9 +33,6 @@ export function getPathForPage(page: RoutePage): string {
 
 export function getPageFromPathname(pathname: string): RoutePage {
   const normalized = normalizePathname(pathname);
-  if (normalized === '/admin/login') {
-    return 'admin-login';
-  }
   if (normalized === '/admin' || normalized.startsWith('/admin/')) {
     return 'admin';
   }

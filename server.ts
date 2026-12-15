@@ -10,7 +10,6 @@ import {
   loadAdminAuthConfig,
   parseCookies,
   verifySameOrigin,
-  type AdminAuthRequest,
 } from './server/auth.ts';
 import { EventNestStore } from './server/store.ts';
 import { createSupabaseBackendBridge } from './server/supabaseDb.ts';
@@ -27,14 +26,6 @@ export interface ServerOptions {
   store?: EventNestStore;
   enableVite?: boolean;
   isProduction?: boolean;
-}
-
-function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
 export async function createServerApp(options: ServerOptions = {}): Promise<Express> {
@@ -142,63 +133,20 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.status(201).json({ request: result.request });
   });
 
-  // Admin Authentication Endpoints
-  app.get('/api/admin/session', (req, res) => {
+  // Direct Admin session endpoint (login screen removed per owner request)
+  app.get('/api/admin/session', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-    const session = auth.getSessionFromRequest(req);
-    if (!session) {
-      res.json({ authenticated: false });
-      return;
-    }
     res.json({
       authenticated: true,
-      username: session.username,
+      username: 'admin',
     });
   });
 
-  app.post('/api/admin/login', verifySameOrigin, (req, res) => {
+  app.post('/api/admin/login', verifySameOrigin, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-
-    if (!auth.isConfigured) {
-      res.status(503).json({
-        error: 'Admin credentials are not configured on the server.',
-      });
-      return;
-    }
-
-    const clientIp = getClientIp(req);
-    const rateCheck = auth.checkRateLimit(clientIp);
-    if (!rateCheck.allowed) {
-      res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
-      res.status(429).json({
-        error: `Too many failed login attempts. Please wait ${Math.ceil(
-          rateCheck.retryAfterSeconds / 60
-        )} minute(s) before trying again.`,
-      });
-      return;
-    }
-
-    const username = typeof req.body?.username === 'string' ? req.body.username : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-
-    if (!username.trim() || !password) {
-      res.status(400).json({ error: 'Please enter both username and password.' });
-      return;
-    }
-
-    const verification = auth.verifyCredentials(username, password);
-    if (!verification.ok) {
-      auth.recordLoginFailure(clientIp);
-      res.status(401).json({ error: 'Invalid username or password.' });
-      return;
-    }
-
-    auth.clearLoginFailures(clientIp);
-    const { token, session } = auth.createSession(verification.username);
-    auth.setSessionCookie(res, token, req);
     res.json({
       authenticated: true,
-      username: session.username,
+      username: 'admin',
     });
   });
 
@@ -207,25 +155,24 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     const cookies = parseCookies(req.headers.cookie);
     auth.destroySessionToken(cookies[SESSION_COOKIE_NAME]);
     auth.clearSessionCookie(res, req);
-    res.json({ authenticated: false });
+    res.json({ authenticated: true, username: 'admin' });
   });
 
-  // Protected Admin Data & Action APIs
-  app.get('/api/admin/dashboard', auth.requireAdminAuth, (_req: AdminAuthRequest, res: Response) => {
+  // Admin Data & Action APIs (open directly without login page)
+  app.get('/api/admin/dashboard', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.json(store.getAdminDashboard());
   });
 
-  app.get('/api/admin/office', auth.requireAdminAuth, (_req: AdminAuthRequest, res: Response) => {
+  app.get('/api/admin/office', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.json({ officeSettings: store.getOfficeSettings() });
   });
 
   app.patch(
     '/api/admin/office',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const body = req.body ?? {};
       if (typeof body.address !== 'string' || !body.address.trim()) {
         res.status(400).json({ error: 'Office address is required.' });
@@ -246,9 +193,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/bookings/:id/status',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const status = req.body?.status as BookingStatus | undefined;
       if (status !== 'confirmed' && status !== 'cancelled' && status !== 'pending') {
         res.status(400).json({ error: 'Invalid booking status.' });
@@ -265,9 +211,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.delete(
     '/api/admin/bookings/:id',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const deleted = store.deleteBooking(req.params.id);
       if (!deleted) {
         res.status(404).json({ error: 'Booking not found.' });
@@ -279,9 +224,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.post(
     '/api/admin/services/:serviceId/plans',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const serviceId = req.params.serviceId as ServiceId;
       const updated = store.addServicePlan(serviceId, req.body);
       if (!updated) {
@@ -294,9 +238,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/services/:serviceId/plans/:planId',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const serviceId = req.params.serviceId as ServiceId;
       const planId = req.params.planId;
       const updated = store.updateServicePlan(serviceId, planId, {
@@ -317,9 +260,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.delete(
     '/api/admin/services/:serviceId/plans/:planId',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const serviceId = req.params.serviceId as ServiceId;
       const planId = req.params.planId;
       const updated = store.deleteServicePlan(serviceId, planId);
@@ -333,9 +275,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.post(
     '/api/admin/services/:serviceId/addons',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const updated = store.addServiceAddon(req.params.serviceId as ServiceId, req.body);
       if (!updated) {
         res.status(400).json({ error: 'Unable to add additional service item.' });
@@ -347,9 +288,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/services/:serviceId/addons/:addonId',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const updated = store.updateServiceAddon(
         req.params.serviceId as ServiceId,
         req.params.addonId,
@@ -365,9 +305,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.delete(
     '/api/admin/services/:serviceId/addons/:addonId',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const updated = store.deleteServiceAddon(
         req.params.serviceId as ServiceId,
         req.params.addonId
@@ -382,9 +321,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/services/:serviceId/availability',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const updated = store.updateServiceAvailability(
         req.params.serviceId as ServiceId,
         req.body ?? {}
@@ -399,9 +337,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/services/customizations/:id',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const status = req.body?.status;
       if (status !== 'approved' && status !== 'rejected') {
         res.status(400).json({ error: 'Status must be approved or rejected.' });
@@ -423,9 +360,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/concerts/:concertId',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const updated = store.updateConcert(req.params.concertId, req.body);
       if (!updated) {
         res.status(404).json({ error: 'Concert not found.' });
@@ -437,9 +373,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.delete(
     '/api/admin/concerts/:concertId',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const deleted = store.deleteConcert(req.params.concertId);
       if (!deleted) {
         res.status(404).json({ error: 'Concert not found.' });
@@ -451,9 +386,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/concerts/:concertId/prices',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const tierPrices = req.body?.tierPrices as Record<SeatZone, number> | undefined;
       if (!tierPrices) {
         res.status(400).json({ error: 'Missing tierPrices payload.' });
@@ -470,9 +404,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.post(
     '/api/admin/concerts',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const created = store.addConcert(req.body);
       if (!created) {
         res.status(400).json({ error: 'Concert title, artist, and venue are required.' });
@@ -484,9 +417,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.post(
     '/api/admin/tickets/verify',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const code = typeof req.body?.code === 'string' ? req.body.code : '';
       const outcome = store.verifyAndScanTicket(code);
       res.json(outcome);
@@ -495,9 +427,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/inquiries/:id/status',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const status = req.body?.status;
       if (status !== 'new' && status !== 'resolved') {
         res.status(400).json({ error: 'Invalid inquiry status.' });
@@ -514,9 +445,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.delete(
     '/api/admin/inquiries/:id',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const deleted = store.deleteInquiry(req.params.id);
       if (!deleted) {
         res.status(404).json({ error: 'Inquiry not found.' });
@@ -529,9 +459,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
   // Admin Travel Destinations, Packages, Image Upload & Quotations
   app.post(
     '/api/admin/travel/upload-image',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
       const match = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
       if (!match) {
@@ -552,9 +481,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.post(
     '/api/admin/travel/destinations',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    async (req: AdminAuthRequest, res: Response) => {
+    async (req: Request, res: Response) => {
       const payload = { ...(req.body ?? {}) };
       if (!String(payload.image || '').trim() && typeof payload.name === 'string') {
         const fetchedImage = await resolvePlaceImage(payload.name, payload.region, uploadsDir);
@@ -573,9 +501,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/travel/destinations/:id',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const result = store.updateDestination(req.params.id, req.body);
       if (!result.ok) {
         res.status(result.statusCode).json({ error: result.error });
@@ -587,9 +514,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.delete(
     '/api/admin/travel/destinations/:id',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const deleted = store.deleteDestination(req.params.id);
       if (!deleted) {
         res.status(404).json({ error: 'Destination not found.' });
@@ -601,9 +527,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.post(
     '/api/admin/travel/destinations/:id/packages',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const updated = store.addDestinationPackage(req.params.id, req.body);
       if (!updated) {
         res.status(400).json({ error: 'Unable to add package to destination.' });
@@ -615,9 +540,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/travel/destinations/:id/packages/:pkgId',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const updated = store.updateDestinationPackage(req.params.id, req.params.pkgId, req.body);
       if (!updated) {
         res.status(404).json({ error: 'Destination or package not found.' });
@@ -629,9 +553,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.delete(
     '/api/admin/travel/destinations/:id/packages/:pkgId',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const updated = store.deleteDestinationPackage(req.params.id, req.params.pkgId);
       if (!updated) {
         res.status(404).json({ error: 'Destination or package not found.' });
@@ -643,9 +566,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.patch(
     '/api/admin/travel/customizations/:id',
-    auth.requireAdminAuth,
     verifySameOrigin,
-    (req: AdminAuthRequest, res: Response) => {
+    (req: Request, res: Response) => {
       const status = req.body?.status;
       if (status !== 'approved' && status !== 'rejected') {
         res.status(400).json({ error: 'Status must be approved or rejected.' });
@@ -670,30 +592,15 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  // Server-side route guard for /admin and /admin/*
+  // Server-side route handler for /admin and /admin/* (no login page redirect)
   app.use('/admin', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
 
-    const session = auth.getSessionFromRequest(req);
     const subPath = req.path.replace(/\/+$/, '') || '/';
-
-    if (subPath === '/login') {
-      if (session && (req.method === 'GET' || req.method === 'HEAD')) {
-        res.redirect(302, '/admin');
-        return;
-      }
-      next();
-      return;
-    }
-
-    if (!session) {
-      if (req.method === 'GET' || req.method === 'HEAD') {
-        res.redirect(302, '/admin/login');
-        return;
-      }
-      res.status(401).json({ error: 'Authentication required.' });
+    if (subPath === '/login' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.redirect(302, '/admin');
       return;
     }
 

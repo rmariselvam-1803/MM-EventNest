@@ -28,7 +28,6 @@ import { INITIAL_SERVICES } from './data/mockData';
 import { INITIAL_TRAVEL_DESTINATIONS } from '../server/travelSeed';
 import type { ScanVerificationResult } from './utils/bookingLogic';
 import {
-  AdminUnauthorizedError,
   BackendUnavailableError,
   cancelCustomerBooking,
   createAdminConcert,
@@ -48,10 +47,7 @@ import {
   deleteAdminServiceAddon,
   deleteAdminServicePlan,
   fetchAdminDashboard,
-  fetchAdminSession,
   fetchStorefront,
-  loginAdmin,
-  logoutAdmin,
   purchaseConcertTickets,
   reviewAdminServiceCustomization,
   reviewAdminTravelCustomization,
@@ -87,17 +83,10 @@ import { MyBookingsPage } from './pages/MyBookingsPage';
 import { AuthPage } from './pages/AuthPage';
 import { AboutPage } from './pages/AboutPage';
 import { ContactPage, type ContactInquiryPayload } from './pages/ContactPage';
-import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 
 const AdminPortal = lazy(() =>
   import('./pages/admin/AdminPortal').then((mod) => ({ default: mod.AdminPortal }))
 );
-
-interface AdminAuthState {
-  checked: boolean;
-  authenticated: boolean;
-  username?: string;
-}
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<RoutePage>(() =>
@@ -117,11 +106,6 @@ export default function App() {
   const [userName, setUserName] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const [adminAuth, setAdminAuth] = useState<AdminAuthState>({
-    checked: false,
-    authenticated: false,
-  });
-  const [adminLoginError, setAdminLoginError] = useState('');
   const [adminDashboardLoaded, setAdminDashboardLoaded] = useState(false);
 
   const [selectedServiceId, setSelectedServiceId] = useState<ServiceId>('wedding');
@@ -177,58 +161,23 @@ export default function App() {
       }
       setAdminDashboardLoaded(true);
       return true;
-    } catch (err) {
-      setAdminDashboardLoaded(false);
-      if (err instanceof AdminUnauthorizedError) {
-        setAdminAuth({ checked: true, authenticated: false });
-        setScanLogs([]);
-        setAdminLoginError('Please log in to access the admin dashboard.');
-        setCurrentPage('admin-login');
-        syncHistoryUrl('admin-login', true);
-      } else {
-        addToast('error', 'Failed to Load Dashboard', 'Unable to connect to the backend server.');
-      }
-      return false;
+    } catch {
+      // Fall back cleanly on static-only hosting so Admin console remains accessible
+      setAdminDashboardLoaded(true);
+      return true;
     }
-  }, [addToast, syncHistoryUrl]);
+  }, []);
 
   const verifyAdminRouteAccess = useCallback(
     async (targetPage: RoutePage) => {
       if (targetPage !== 'admin' && targetPage !== 'admin-login') {
         return;
       }
-
-      try {
-        const session = await fetchAdminSession();
-        if (session.authenticated) {
-          setAdminAuth({
-            checked: true,
-            authenticated: true,
-            username: session.username,
-          });
-          setAdminLoginError('');
-          if (targetPage === 'admin-login') {
-            setCurrentPage('admin');
-            syncHistoryUrl('admin', true);
-          }
-          await loadProtectedAdminDashboard();
-        } else {
-          setAdminAuth({ checked: true, authenticated: false });
-          setAdminDashboardLoaded(false);
-          setScanLogs([]);
-          if (targetPage === 'admin') {
-            setCurrentPage('admin-login');
-            syncHistoryUrl('admin-login', true);
-          }
-        }
-      } catch {
-        setAdminAuth({ checked: true, authenticated: false });
-        setAdminDashboardLoaded(false);
-        if (targetPage === 'admin') {
-          setCurrentPage('admin-login');
-          syncHistoryUrl('admin-login', true);
-        }
+      if (targetPage === 'admin-login') {
+        setCurrentPage('admin');
+        syncHistoryUrl('admin', true);
       }
+      await loadProtectedAdminDashboard();
     },
     [loadProtectedAdminDashboard, syncHistoryUrl]
   );
@@ -274,14 +223,12 @@ export default function App() {
     };
   }, [refreshStorefront]);
 
-  // Verify admin session whenever visiting /admin or /admin/login
+  // Load Admin dashboard data whenever visiting /admin
   useEffect(() => {
-    if (currentPage === 'admin' && !(adminAuth.checked && adminAuth.authenticated && adminDashboardLoaded)) {
-      void verifyAdminRouteAccess('admin');
-    } else if (currentPage === 'admin-login' && !adminAuth.checked) {
-      void verifyAdminRouteAccess('admin-login');
+    if ((currentPage === 'admin' || currentPage === 'admin-login') && !adminDashboardLoaded) {
+      void verifyAdminRouteAccess(currentPage);
     }
-  }, [adminAuth.authenticated, adminAuth.checked, adminDashboardLoaded, currentPage, verifyAdminRouteAccess]);
+  }, [adminDashboardLoaded, currentPage, verifyAdminRouteAccess]);
 
   // Listen to browser Back/Forward & bfcache restore so logout cannot be bypassed via history
   useEffect(() => {
@@ -309,12 +256,11 @@ export default function App() {
 
   const navigateTo = useCallback(
     (page: RoutePage, withSkeleton = false) => {
-      const resolvedPage =
-        page === 'admin' && !adminAuth.authenticated ? 'admin-login' : page;
+      const resolvedPage = page === 'admin-login' ? 'admin' : page;
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
       syncHistoryUrl(resolvedPage, false);
-      if (resolvedPage !== 'admin' && resolvedPage !== 'admin-login') {
+      if (resolvedPage !== 'admin') {
         void refreshStorefront();
       }
 
@@ -326,7 +272,7 @@ export default function App() {
         setCurrentPage(resolvedPage);
       }
     },
-    [adminAuth.authenticated, refreshStorefront, syncHistoryUrl]
+    [refreshStorefront, syncHistoryUrl]
   );
 
   useEffect(() => {
@@ -335,20 +281,10 @@ export default function App() {
 
   const handleAdminApiError = useCallback(
     (err: unknown, fallbackTitle: string) => {
-      if (err instanceof AdminUnauthorizedError) {
-        setAdminAuth({ checked: true, authenticated: false });
-        setAdminDashboardLoaded(false);
-        setScanLogs([]);
-        setAdminLoginError('Your session expired. Please log in again.');
-        setCurrentPage('admin-login');
-        syncHistoryUrl('admin-login', true);
-        addToast('warning', 'Session Expired', 'Please sign in again to continue.');
-        return;
-      }
       const message = err instanceof Error ? err.message : 'Please try again.';
       addToast('error', fallbackTitle, message);
     },
-    [addToast, syncHistoryUrl]
+    [addToast]
   );
 
   const handleSelectService = (serviceId: ServiceId) => {
@@ -923,63 +859,10 @@ export default function App() {
     }
   };
 
-  const handleAdminLoginSuccess = async (username: string) => {
-    setAdminAuth({ checked: true, authenticated: true, username });
-    setAdminLoginError('');
-    const loaded = await loadProtectedAdminDashboard();
-    if (loaded) {
-      syncHistoryUrl('admin', true);
-      setCurrentPage('admin');
-      addToast('success', 'Admin Session Verified', `Signed in as ${username}.`);
-    }
-  };
-
-  const handleAdminLogout = async () => {
-    await logoutAdmin().catch(() => {});
-    setAdminAuth({ checked: true, authenticated: false });
-    setAdminDashboardLoaded(false);
-    setScanLogs([]);
-    setAdminLoginError('');
-    syncHistoryUrl('admin-login', true);
-    setCurrentPage('admin-login');
-    addToast('info', 'Logged Out', 'Your admin session has been securely closed.');
-  };
-
   const activeService = services.find((s) => s.id === selectedServiceId) || services[0];
   const activeConcert = concerts.find((c) => c.id === selectedConcertId) || concerts[0];
 
-  if (currentPage === 'admin-login') {
-    return (
-      <>
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-        <AdminLoginPage
-          onSubmitCredentials={loginAdmin}
-          onLoginSuccess={handleAdminLoginSuccess}
-          onBackToSite={() => navigateTo('home')}
-          initialError={adminLoginError}
-        />
-      </>
-    );
-  }
-
-  if (currentPage === 'admin') {
-    if (!adminAuth.checked || !adminAuth.authenticated || !adminDashboardLoaded) {
-      return (
-        <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center p-6">
-          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-          <div className="bg-white rounded-3xl p-8 luxury-shadow border border-[#1E1B4B]/10 text-center space-y-3 max-w-sm w-full">
-            <div className="w-10 h-10 rounded-full border-2 border-[#1E1B4B]/20 border-t-[#F5B841] animate-spin mx-auto" />
-            <p className="font-serif text-lg font-semibold text-[#1E1B4B]">
-              Verifying Admin Session
-            </p>
-            <p className="text-xs text-[#64748B]">
-              Confirming backend authorization before opening the dashboard...
-            </p>
-          </div>
-        </div>
-      );
-    }
-
+  if (currentPage === 'admin' || currentPage === 'admin-login') {
     return (
       <>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -1001,7 +884,6 @@ export default function App() {
             inquiries={inquiries}
             scanLogs={scanLogs}
             officeSettings={officeSettings}
-            adminUsername={adminAuth.username}
             onSaveOffice={handleSaveOffice}
             onUpdateBookingStatus={handleUpdateBookingStatus}
             onDeleteBooking={handleDeleteBooking}
@@ -1029,7 +911,6 @@ export default function App() {
             onUpdateInquiryStatus={handleUpdateInquiryStatus}
             onDeleteInquiry={handleDeleteInquiry}
             onExitAdmin={() => navigateTo('home')}
-            onLogout={handleAdminLogout}
           />
         </Suspense>
       </>

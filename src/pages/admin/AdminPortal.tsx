@@ -5,7 +5,6 @@ import {
   CalendarCheck2,
   Compass,
   LayoutDashboard,
-  LogOut,
   Menu,
   MessageSquare,
   Music,
@@ -174,7 +173,7 @@ interface AdminPortalProps {
   onUpdateInquiryStatus?: (id: string, status: 'new' | 'resolved') => void;
   onDeleteInquiry?: (id: string) => void;
   onExitAdmin: () => void;
-  onLogout: () => void;
+  onLogout?: () => void;
 }
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -276,11 +275,6 @@ export function AdminPortal({
       </div>
 
       <div className="pt-6 border-t border-white/10 space-y-2.5">
-        {adminUsername && (
-          <p className="text-[11px] text-white/60 px-2 truncate">
-            Signed in as <span className="text-[#F5B841] font-semibold">{adminUsername}</span>
-          </p>
-        )}
         <button
           type="button"
           onClick={onExitAdmin}
@@ -288,14 +282,6 @@ export function AdminPortal({
         >
           <ArrowLeft className="w-4 h-4 text-[#F5B841]" aria-hidden="true" />
           Return to Customer Site
-        </button>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold text-white bg-[#DC2626]/20 border border-[#DC2626]/40 hover:bg-[#DC2626] transition-colors"
-        >
-          <LogOut className="w-4 h-4" aria-hidden="true" />
-          Logout
         </button>
       </div>
     </div>
