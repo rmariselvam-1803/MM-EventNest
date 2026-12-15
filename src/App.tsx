@@ -548,8 +548,7 @@ export default function App() {
             ...order,
             userId: ownerUser.id,
             holderName: order.holderName || ownerUser.name,
-            buyerEmail: order.buyerEmail || ownerUser.email,
-            buyerPhone: order.buyerPhone || ownerUser.phone,
+            holderEmail: order.holderEmail || ownerUser.email,
           }
         : order;
       try {

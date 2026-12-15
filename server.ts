@@ -211,7 +211,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
       const result = store.addTicketOrder({
         ...(req.body ?? {}),
         userId: session.userId,
-        buyerEmail: req.body?.buyerEmail || session.email,
+        holderEmail: req.body?.holderEmail || session.email,
       });
       if (!result.ok) {
         res.status(result.statusCode).json({ error: result.error });
