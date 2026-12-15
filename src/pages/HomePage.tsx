@@ -181,7 +181,7 @@ export function HomePage({
                   onClick={() => onNavigate('concerts')}
                   className="px-7 py-3.5 rounded-2xl text-sm sm:text-base font-semibold text-white bg-white/12 hover:bg-white/20 border border-white/25 backdrop-blur-md transition-colors whitespace-nowrap"
                 >
-                  Book Concert Seats
+                  Book Tickets
                 </button>
               </div>
             </div>
@@ -407,7 +407,7 @@ export function HomePage({
                     onClick={() => onSelectConcert(featuredConcert.id)}
                     className="btn-gold px-7 py-3.5 rounded-2xl text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap"
                   >
-                    Select Your Seats
+                    Book Tickets
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                   <button

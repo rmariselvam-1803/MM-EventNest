@@ -3,6 +3,7 @@ import type {
   BookingStatus,
   ConcertEvent,
   ContactInquiry,
+  CustomerUser,
   OfficeSettings,
   ScanLogEntry,
   SeatZone,
@@ -39,6 +40,7 @@ export interface StorefrontPayload {
   bookings: Booking[];
   tickets: TicketOrder[];
   officeSettings?: OfficeSettings;
+  stats?: { activeBookingsCount: number; bookedSeatsCount: number };
 }
 
 export interface AdminDashboardPayload extends StorefrontPayload {
@@ -83,6 +85,68 @@ export async function fetchStorefront(): Promise<StorefrontPayload> {
     cache: 'no-store',
   });
   return parseJsonResponse<StorefrontPayload>(res);
+}
+
+export async function fetchCustomerSession(): Promise<{
+  authenticated: boolean;
+  user?: CustomerUser;
+}> {
+  const res = await fetch('/api/auth/session', {
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  return parseJsonResponse<{ authenticated: boolean; user?: CustomerUser }>(res);
+}
+
+export async function signupCustomer(input: {
+  name: string;
+  email: string;
+  password: string;
+  phone?: string;
+}): Promise<{ authenticated: boolean; user: CustomerUser }> {
+  const res = await fetch('/api/auth/signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(input),
+  });
+  return parseJsonResponse<{ authenticated: boolean; user: CustomerUser }>(res);
+}
+
+export async function loginCustomer(input: {
+  email: string;
+  password: string;
+}): Promise<{ authenticated: boolean; user: CustomerUser }> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(input),
+  });
+  return parseJsonResponse<{ authenticated: boolean; user: CustomerUser }>(res);
+}
+
+export async function logoutCustomer(): Promise<void> {
+  await fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'include',
+  });
+}
+
+export async function fetchMyTickets(): Promise<{ tickets: TicketOrder[] }> {
+  const res = await fetch('/api/my-tickets', {
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  return parseJsonResponse<{ tickets: TicketOrder[] }>(res);
+}
+
+export async function fetchMyBookings(): Promise<{ bookings: Booking[] }> {
+  const res = await fetch('/api/my-bookings', {
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  return parseJsonResponse<{ bookings: Booking[] }>(res);
 }
 
 export async function createCustomerBooking(booking: Booking): Promise<{ booking: Booking }> {
@@ -415,6 +479,7 @@ export async function updateAdminConcert(
   updates: {
     title?: string;
     artist?: string;
+    genre?: string;
     date?: string;
     time?: string;
     city?: string;
@@ -443,9 +508,12 @@ export async function deleteAdminConcert(concertId: string): Promise<{ deleted: 
 export async function createAdminConcert(concert: {
   title: string;
   artist: string;
+  genre?: string;
   date: string;
+  time?: string;
   city: string;
   venue: string;
+  description?: string;
   tierPrices?: Record<SeatZone, number>;
 }): Promise<{ concert: ConcertEvent }> {
   const res = await fetch('/api/admin/concerts', {
