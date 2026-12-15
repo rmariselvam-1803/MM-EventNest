@@ -4,11 +4,13 @@ import {
   ArrowRight,
   Check,
   Clock,
+  Images,
   MapPin,
   Search,
   SlidersHorizontal,
   Star,
   Ticket,
+  X,
 } from 'lucide-react';
 import type {
   RoutePage,
@@ -80,6 +82,15 @@ export function ServiceDetailPage({
   } | null>(null);
   const [serviceCustomizerPlanId, setServiceCustomizerPlanId] = useState<string | null>(null);
   const [mapDestination, setMapDestination] = useState<TravelDestination | null>(null);
+  const [previewGalleryImg, setPreviewGalleryImg] = useState<string | null>(null);
+
+  const galleryImages = Array.from(
+    new Set(
+      [...(Array.isArray(service.images) ? service.images : []), service.image].filter(
+        (u): u is string => Boolean(u && u.trim())
+      )
+    )
+  );
 
   const regions = ['All', ...Array.from(new Set(destinations.map((d) => d.region)))];
   const filteredDestinations = destinations.filter((dest) => {
@@ -133,6 +144,68 @@ export function ServiceDetailPage({
           </p>
         </div>
       </section>
+
+      {/* Admin-Managed Service Image Showcase Gallery */}
+      {galleryImages.length > 0 && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10">
+          <div className="flex items-center justify-between gap-4 mb-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#4C1D95] inline-flex items-center gap-1.5">
+              <Images className="w-4 h-4" aria-hidden="true" />
+              {service.title} Gallery ({galleryImages.length})
+            </p>
+            <p className="text-xs text-[#64748B]">Click any photo to view full size</p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            {galleryImages.map((imgUrl, idx) => (
+              <button
+                key={`${imgUrl}-${idx}`}
+                type="button"
+                onClick={() => setPreviewGalleryImg(imgUrl)}
+                className="group relative aspect-[16/10] rounded-2xl overflow-hidden luxury-shadow border border-[#1E1B4B]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B841]"
+              >
+                <SmartImage
+                  src={imgUrl}
+                  alt={`${service.title} showcase ${idx + 1}`}
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                {idx === 0 && (
+                  <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#1E1B4B]/85 text-[#F5B841] text-[10px] font-semibold">
+                    Cover
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {previewGalleryImg && (
+        <div
+          className="fixed inset-0 z-50 bg-[#1E1B4B]/85 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewGalleryImg(null)}
+        >
+          <div
+            className="relative max-w-4xl w-full rounded-3xl overflow-hidden bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewGalleryImg(null)}
+              aria-label="Close image preview"
+              className="absolute top-4 right-4 z-10 w-10 h-10 rounded-full bg-[#1E1B4B]/85 text-white flex items-center justify-center hover:bg-[#1E1B4B]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <SmartImage
+              src={previewGalleryImg}
+              alt={service.title}
+              className="w-full max-h-[80vh] object-contain bg-[#1E1B4B]"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Travel Destinations Grid (for Travel Service) */}
       {service.id === 'travel' ? (
@@ -462,8 +535,16 @@ export function ServiceDetailPage({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
-            {service.plans.map((plan) => {
+          {service.plans.length === 0 ? (
+            <div className="bg-white rounded-3xl p-12 text-center luxury-shadow border border-[#1E1B4B]/8">
+              <p className="font-serif text-2xl font-bold text-[#1E1B4B]">No plans published yet</p>
+              <p className="text-sm text-[#64748B] mt-2">
+                Add Basic, Premium, or Royal packages for {service.title} in the Admin Console.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
+              {service.plans.map((plan) => {
               const isPopular = Boolean(plan.isPopular);
               return (
                 <div
@@ -564,7 +645,8 @@ export function ServiceDetailPage({
                 </div>
               );
             })}
-          </div>
+            </div>
+          )}
 
           {service.disclaimer && (
             <div className="mt-8 rounded-2xl bg-[#FFFBEB] border border-[#D97706]/30 p-5 text-xs sm:text-sm text-[#92400E] leading-relaxed">

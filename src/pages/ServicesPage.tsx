@@ -65,7 +65,17 @@ export function ServicesPage({
 
       {/* Services List */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 space-y-10">
-        {filtered.map((service) => (
+        {filtered.length === 0 ? (
+          <div className="bg-white rounded-3xl p-12 text-center luxury-shadow border border-[#1E1B4B]/8">
+            <p className="font-serif text-2xl font-bold text-[#1E1B4B]">
+              No Services Available in This Category
+            </p>
+            <p className="text-sm text-[#64748B] mt-2">
+              Services published from the Admin Console will appear here automatically.
+            </p>
+          </div>
+        ) : (
+          filtered.map((service) => (
           <article
             key={service.id}
             className="bg-white rounded-3xl overflow-hidden luxury-shadow border border-[#1E1B4B]/8 grid grid-cols-1 lg:grid-cols-12"
@@ -209,7 +219,8 @@ export function ServicesPage({
               </div>
             </div>
           </article>
-        ))}
+          ))
+        )}
       </section>
     </div>
   );

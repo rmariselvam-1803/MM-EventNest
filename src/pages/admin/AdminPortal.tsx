@@ -5,6 +5,8 @@ import {
   CalendarCheck2,
   Compass,
   LayoutDashboard,
+  LogOut,
+  MapPin,
   Menu,
   MessageSquare,
   Music,
@@ -16,6 +18,7 @@ import type {
   AdminTab,
   Booking,
   BookingStatus,
+  CityRecord,
   ConcertEvent,
   ContactInquiry,
   OfficeSettings,
@@ -36,6 +39,7 @@ import { AdminBookings } from './AdminBookings';
 import { AdminServices } from './AdminServices';
 import { AdminTravel } from './AdminTravel';
 import { AdminConcerts } from './AdminConcerts';
+import { AdminCities } from './AdminCities';
 import { AdminQRScanner } from './AdminQRScanner';
 import { AdminOffice } from './AdminOffice';
 import { AdminInquiries } from './AdminInquiries';
@@ -45,6 +49,7 @@ interface AdminPortalProps {
   bookings: Booking[];
   services: ServiceItem[];
   destinations?: TravelDestination[];
+  cities?: CityRecord[];
   customizations?: TravelCustomizationRequest[];
   serviceCustomizations?: ServiceCustomizationRequest[];
   concerts: ConcertEvent[];
@@ -103,6 +108,34 @@ interface AdminPortalProps {
     quotedPrice?: number,
     adminNote?: string
   ) => Promise<void> | void;
+  onUploadServiceImage?: (dataUrl: string) => Promise<string>;
+  onAddServiceImage?: (
+    serviceId: ServiceId,
+    imageUrl: string,
+    makeCover?: boolean
+  ) => Promise<void> | void;
+  onReplaceServiceImage?: (
+    serviceId: ServiceId,
+    payload: { oldUrl?: string; newUrl?: string; setAsCover?: boolean }
+  ) => Promise<void> | void;
+  onDeleteServiceImage?: (serviceId: ServiceId, imageUrl: string) => Promise<void> | void;
+  onUpdateServiceDetails?: (
+    serviceId: ServiceId,
+    updates: { title?: string; tagline?: string; description?: string; image?: string }
+  ) => Promise<void> | void;
+  onAddCity?: (input: { name: string; state?: string }) => Promise<void> | void;
+  onUpdateCity?: (cityId: string, updates: { name?: string; state?: string }) => Promise<void> | void;
+  onDeleteCity?: (cityId: string) => Promise<void> | void;
+  onAddCityVenue?: (
+    cityId: string,
+    input: { name: string; type?: string; address?: string }
+  ) => Promise<void> | void;
+  onUpdateCityVenue?: (
+    cityId: string,
+    venueId: string,
+    updates: { name?: string; type?: string; address?: string }
+  ) => Promise<void> | void;
+  onDeleteCityVenue?: (cityId: string, venueId: string) => Promise<void> | void;
   onUploadTravelImage?: (dataUrl: string) => Promise<string>;
   onAddDestination?: (input: {
     name: string;
@@ -163,8 +196,13 @@ interface AdminPortalProps {
       title: string;
       artist: string;
       date: string;
+      time?: string;
       city: string;
       venue: string;
+      genre?: string;
+      description?: string;
+      image?: string;
+      isFeatured?: boolean;
     }
   ) => void;
   onDeleteConcert?: (concertId: string) => void;
@@ -179,9 +217,10 @@ interface AdminPortalProps {
 const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
   { id: 'bookings', label: 'Bookings Management', icon: CalendarCheck2 },
-  { id: 'services', label: 'Services & Plans', icon: Sparkles },
+  { id: 'services', label: 'Services & Images', icon: Sparkles },
   { id: 'travel', label: 'Travel Destinations', icon: Compass },
   { id: 'concerts', label: 'Concerts & Tickets', icon: Music },
+  { id: 'cities', label: 'Cities & Venues', icon: MapPin },
   { id: 'scanner', label: 'QR Gate Scanner', icon: QrCode },
   { id: 'office', label: 'Office & Location', icon: Building2 },
   { id: 'inquiries', label: 'Contact Inquiries', icon: MessageSquare },
@@ -191,6 +230,7 @@ export function AdminPortal({
   bookings,
   services,
   destinations = [],
+  cities = [],
   customizations = [],
   serviceCustomizations = [],
   concerts,
@@ -210,6 +250,17 @@ export function AdminPortal({
   onDeleteServiceAddon = () => {},
   onUpdateServiceAvailability = () => {},
   onReviewServiceCustomization = () => {},
+  onUploadServiceImage = async (d) => d,
+  onAddServiceImage = () => {},
+  onReplaceServiceImage = () => {},
+  onDeleteServiceImage = () => {},
+  onUpdateServiceDetails = () => {},
+  onAddCity = () => {},
+  onUpdateCity = () => {},
+  onDeleteCity = () => {},
+  onAddCityVenue = () => {},
+  onUpdateCityVenue = () => {},
+  onDeleteCityVenue = () => {},
   onUploadTravelImage = async (d) => d,
   onAddDestination = () => {},
   onUpdateDestination = () => {},
@@ -283,6 +334,16 @@ export function AdminPortal({
           <ArrowLeft className="w-4 h-4 text-[#F5B841]" aria-hidden="true" />
           Return to Customer Site
         </button>
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-rose-200 bg-rose-500/15 hover:bg-rose-500/25 transition-colors"
+          >
+            <LogOut className="w-4 h-4" aria-hidden="true" />
+            Sign Out ({adminUsername || 'admin'})
+          </button>
+        )}
       </div>
     </div>
   );
@@ -337,6 +398,16 @@ export function AdminPortal({
             >
               Customer Storefront
             </button>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-[#DC2626] bg-[#DC2626]/10 hover:bg-[#DC2626] hover:text-white transition-colors whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                Logout
+              </button>
+            )}
           </div>
         </header>
 
@@ -370,6 +441,22 @@ export function AdminPortal({
               onDeleteAddon={onDeleteServiceAddon}
               onUpdateAvailability={onUpdateServiceAvailability}
               onReviewCustomization={onReviewServiceCustomization}
+              onUploadImage={onUploadServiceImage}
+              onAddServiceImage={onAddServiceImage}
+              onReplaceServiceImage={onReplaceServiceImage}
+              onDeleteServiceImage={onDeleteServiceImage}
+              onUpdateServiceDetails={onUpdateServiceDetails}
+            />
+          )}
+          {activeTab === 'cities' && (
+            <AdminCities
+              cities={cities}
+              onAddCity={onAddCity}
+              onUpdateCity={onUpdateCity}
+              onDeleteCity={onDeleteCity}
+              onAddVenue={onAddCityVenue}
+              onUpdateVenue={onUpdateCityVenue}
+              onDeleteVenue={onDeleteCityVenue}
             />
           )}
           {activeTab === 'travel' && (
@@ -393,6 +480,7 @@ export function AdminPortal({
               onUpdateConcert={onUpdateConcert}
               onDeleteConcert={onDeleteConcert}
               onAddConcert={onAddConcert}
+              onUploadImage={onUploadServiceImage}
             />
           )}
           {activeTab === 'scanner' && (

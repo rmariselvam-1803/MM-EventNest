@@ -193,24 +193,43 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
     res.status(200).send('admin-dashboard');
   });
 
-  // 1. Direct GET /admin opens directly without redirecting to /admin/login
+  // 1. Direct GET /admin unauthenticated redirects 302 -> /admin/login
   const adminAccess = await invokeExpress(app, 'GET', '/admin');
-  assert.equal(adminAccess.status, 200);
+  assert.equal(adminAccess.status, 302);
+  assert.equal(adminAccess.headers.location, '/admin/login');
   assert.match(String(adminAccess.headers['cache-control'] || ''), /no-store/);
 
-  // 2. Visiting /admin/login redirects straight to /admin
-  const loginRedirect = await invokeExpress(app, 'GET', '/admin/login');
-  assert.equal(loginRedirect.status, 302);
-  assert.equal(loginRedirect.headers.location, '/admin');
-
-  // 3. Admin session endpoint reports direct access enabled and dashboard loads without login gate
+  // 2. Unauthenticated /api/admin/dashboard returns 401 and /api/admin/session returns authenticated: false
+  const unauthDash = await invokeExpress(app, 'GET', '/api/admin/dashboard');
+  assert.equal(unauthDash.status, 401);
   const initialSession = await invokeExpress(app, 'GET', '/api/admin/session');
-  assert.deepEqual(initialSession.json(), { authenticated: true, username: 'admin' });
+  assert.deepEqual(initialSession.json(), { authenticated: false, username: null });
 
-  const cookiePair = '';
+  // 3. Invalid login rejected; valid login sets httpOnly session cookie
+  const badLogin = await invokeExpress(app, 'POST', '/api/admin/login', {
+    body: { username: 'eventadmin', password: 'wrong' },
+  });
+  assert.equal(badLogin.status, 401);
+
+  const loginRes = await invokeExpress(app, 'POST', '/api/admin/login', {
+    body: { username: 'eventadmin', password: 'SuperSecret#99' },
+  });
+  assert.equal(loginRes.status, 200);
+  const rawSetCookie = loginRes.headers['set-cookie'];
+  const cookieHeader = Array.isArray(rawSetCookie) ? rawSetCookie[0] : String(rawSetCookie || '');
+  const cookiePair = cookieHeader.split(';')[0];
+  assert.ok(cookiePair.startsWith(`${SESSION_COOKIE_NAME}=`));
+
+  // Authenticated GET /admin/login redirects to /admin
+  const loginRedirect = await invokeExpress(app, 'GET', '/api/admin/session', {
+    headers: { Cookie: cookiePair },
+  });
+  assert.deepEqual(loginRedirect.json(), { authenticated: true, username: 'eventadmin' });
 
   // 4. Dashboard starts empty of sample data & syncs real website/admin CRUD directly
-  const dashRes = await invokeExpress(app, 'GET', '/api/admin/dashboard');
+  const dashRes = await invokeExpress(app, 'GET', '/api/admin/dashboard', {
+    headers: { Cookie: cookiePair },
+  });
   assert.equal(dashRes.status, 200);
   const dashData = dashRes.json<{
     bookings: unknown[];
@@ -218,15 +237,55 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
     concerts: unknown[];
     inquiries: unknown[];
     services: unknown[];
+    cities: unknown[];
   }>();
   assert.equal(dashData.bookings.length, 0);
   assert.equal(dashData.tickets.length, 0);
   assert.equal(dashData.concerts.length, 0);
   assert.equal(dashData.inquiries.length, 0);
   assert.equal(dashData.services.length, 5);
+  assert.ok(dashData.cities.length >= 8);
 
-  // Create real booking via public endpoint -> reflected in Admin -> confirm & delete
+  // Sign up two customers (Ananya and second user Vikram) and verify strict ticket/booking isolation
+  const signupARes = await invokeExpress(app, 'POST', '/api/auth/signup', {
+    body: {
+      name: 'Ananya',
+      email: 'ananya@example.com',
+      phone: '9876543210',
+      password: 'Password123!',
+    },
+  });
+  assert.equal(signupARes.status, 201);
+  const custCookieA = (
+    Array.isArray(signupARes.headers['set-cookie'])
+      ? signupARes.headers['set-cookie'][0]
+      : String(signupARes.headers['set-cookie'] || '')
+  ).split(';')[0];
+
+  const signupBRes = await invokeExpress(app, 'POST', '/api/auth/signup', {
+    body: {
+      name: 'Vikram',
+      email: 'vikram@example.com',
+      phone: '8270365531',
+      password: 'Password123!',
+    },
+  });
+  assert.equal(signupBRes.status, 201);
+  const custCookieB = (
+    Array.isArray(signupBRes.headers['set-cookie'])
+      ? signupBRes.headers['set-cookie'][0]
+      : String(signupBRes.headers['set-cookie'] || '')
+  ).split(';')[0];
+
+  // Unauthenticated booking rejected (401)
+  const unauthBooking = await invokeExpress(app, 'POST', '/api/bookings', {
+    body: { serviceId: 'wedding', planId: 'wed-premium', eventDate: '2027-02-14', city: 'Chennai', venue: 'Taj', guestCount: 100 },
+  });
+  assert.equal(unauthBooking.status, 401);
+
+  // Create real booking as Customer A -> reflected in Admin -> confirm & verify ownership isolation
   const createBookingRes = await invokeExpress(app, 'POST', '/api/bookings', {
+    headers: { Cookie: custCookieA },
     body: {
       serviceId: 'wedding',
       planId: 'wed-premium',
@@ -242,6 +301,17 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
   assert.equal(createBookingRes.status, 201);
   const createdBooking = createBookingRes.json<{ booking: { id: string; status: string } }>().booking;
   assert.equal(createdBooking.status, 'pending');
+
+  // Public storefront never exposes other users' orders/PII
+  const publicStorefront = await invokeExpress(app, 'GET', '/api/storefront');
+  assert.equal(publicStorefront.json<{ bookings: unknown[] }>().bookings.length, 0);
+  assert.equal(publicStorefront.json<{ tickets: unknown[] }>().tickets.length, 0);
+
+  // Customer A sees their booking; Customer B sees zero of Customer A's bookings
+  const ordersA = await invokeExpress(app, 'GET', '/api/customer/orders', { headers: { Cookie: custCookieA } });
+  const ordersB = await invokeExpress(app, 'GET', '/api/customer/orders', { headers: { Cookie: custCookieB } });
+  assert.equal(ordersA.json<{ bookings: unknown[] }>().bookings.length, 1);
+  assert.equal(ordersB.json<{ bookings: unknown[] }>().bookings.length, 0);
 
   const mutateRes = await invokeExpress(
     app,
@@ -337,8 +407,9 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
   });
   assert.equal(dupDest.status, 409);
 
-  // Customer customization request -> saved in backend -> Admin approves quotation
+  // Customer customization request (authenticated as Customer B) -> saved in backend -> Admin approves quotation
   const custRes = await invokeExpress(app, 'POST', '/api/travel/customizations', {
+    headers: { Cookie: custCookieB },
     body: {
       destinationId: 'dest-ooty',
       packageId: 'ooty-standard',
@@ -395,6 +466,7 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
 
   // Unified QR scanner verifies event booking passes (wedding, party, travel) & prevents duplicates
   const passBookingRes = await invokeExpress(app, 'POST', '/api/bookings', {
+    headers: { Cookie: custCookieA },
     body: {
       id: 'MMB-2026-9901',
       serviceId: 'wedding',
@@ -541,6 +613,7 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
 
   // Customer Music Concert celebrity customization request -> Admin approves with quoted price
   const scustRes = await invokeExpress(app, 'POST', '/api/services/customizations', {
+    headers: { Cookie: custCookieB },
     body: {
       serviceId: 'concert',
       planId: 'con-royal',
@@ -577,9 +650,49 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
     850000
   );
 
-  // 9. Verify /admin remains directly accessible without login redirect
-  const directAdminCheck = await invokeExpress(app, 'GET', '/admin');
-  assert.equal(directAdminCheck.status, 200);
+  // 9. Multi-image gallery management across services & Cities/Venues Admin CRUD
+  const addImgRes = await invokeExpress(app, 'POST', '/api/admin/services/wedding/images', {
+    headers: { Cookie: cookiePair },
+    body: { imageUrl: '/uploads/custom-mandap.jpg', makeCover: true },
+  });
+  assert.equal(addImgRes.status, 201);
+  const updatedWedImgs = addImgRes.json<{ service: { image: string; images: string[] } }>().service;
+  assert.equal(updatedWedImgs.image, '/uploads/custom-mandap.jpg');
+  assert.ok(updatedWedImgs.images.includes('/uploads/custom-mandap.jpg'));
+
+  const delImgRes = await invokeExpress(app, 'DELETE', '/api/admin/services/wedding/images', {
+    headers: { Cookie: cookiePair },
+    body: { imageUrl: '/uploads/custom-mandap.jpg' },
+  });
+  assert.equal(delImgRes.status, 200);
+  assert.equal(
+    delImgRes.json<{ service: { images: string[] } }>().service.images.includes('/uploads/custom-mandap.jpg'),
+    false
+  );
+
+  // Cities & Venues Admin CRUD
+  const addCityRes = await invokeExpress(app, 'POST', '/api/admin/cities', {
+    headers: { Cookie: cookiePair },
+    body: { name: 'Salem', state: 'Tamil Nadu' },
+  });
+  assert.equal(addCityRes.status, 201);
+  const salemCity = addCityRes.json<{ city: { id: string; name: string } }>().city;
+  const addVenueRes = await invokeExpress(app, 'POST', `/api/admin/cities/${salemCity.id}/venues`, {
+    headers: { Cookie: cookiePair },
+    body: { name: 'Radisson Salem', type: 'Luxury Hotel' },
+  });
+  assert.equal(addVenueRes.status, 201);
+  assert.equal(addVenueRes.json<{ city: { venues: { name: string }[] } }>().city.venues[0].name, 'Radisson Salem');
+
+  // 10. Logout revokes Admin cookie immediately
+  const logoutRes = await invokeExpress(app, 'POST', '/api/admin/logout', {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(logoutRes.status, 200);
+  const postLogoutDash = await invokeExpress(app, 'GET', '/api/admin/dashboard', {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(postLogoutDash.status, 401);
 });
 
 test('EventNestStore integrates with SupabaseBackendBridge for startup hydration and write-through sync', async () => {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Calendar, Clock, Copy, Download, MapPin, Ticket, CheckCircle2, AlertCircle, X } from 'lucide-react';
-import type { RoutePage, TicketOrder } from '../types';
+import { Calendar, Clock, Copy, Download, Lock, MapPin, Ticket, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import type { RoutePage, TicketOrder, UserAccount } from '../types';
 import { formatDisplayDate, formatINR } from '../utils/format';
 import { QRCodeGraphic, downloadQRCodePng } from '../components/QRCodeGraphic';
 import { SmartImage } from '../components/SmartImage';
@@ -8,11 +8,12 @@ import { VenueMapModal } from '../components/VenueMapModal';
 
 interface MyTicketsPageProps {
   tickets: TicketOrder[];
+  currentUser?: UserAccount | null;
   onNavigate: (page: RoutePage) => void;
   onCopyCode: (code: string) => void;
 }
 
-export function MyTicketsPage({ tickets, onNavigate, onCopyCode }: MyTicketsPageProps) {
+export function MyTicketsPage({ tickets, currentUser = null, onNavigate, onCopyCode }: MyTicketsPageProps) {
   const [inspectTicket, setInspectTicket] = useState<TicketOrder | null>(null);
   const [mapTicket, setMapTicket] = useState<TicketOrder | null>(null);
 
@@ -38,7 +39,33 @@ export function MyTicketsPage({ tickets, onNavigate, onCopyCode }: MyTicketsPage
       </section>
 
       <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 space-y-6">
-        {tickets.length === 0 ? (
+        {!currentUser ? (
+          <div className="bg-white rounded-3xl p-12 text-center luxury-shadow border border-[#1E1B4B]/8 space-y-4">
+            <Lock className="w-10 h-10 text-[#4C1D95]/60 mx-auto" aria-hidden="true" />
+            <h2 className="font-serif text-2xl font-bold text-[#1E1B4B]">
+              Sign In to View Your Concert Tickets
+            </h2>
+            <p className="text-sm text-[#64748B] max-w-md mx-auto">
+              Your digital QR passes are protected and linked exclusively to your MM EventNest account.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('auth')}
+                className="btn-gold px-7 py-3 rounded-xl text-sm font-semibold"
+              >
+                Sign In / Create Account
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('concerts')}
+                className="px-6 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm font-semibold text-[#1E1B4B] hover:bg-[#FAF8F5]"
+              >
+                Browse Concerts
+              </button>
+            </div>
+          </div>
+        ) : tickets.length === 0 ? (
           <div className="bg-white rounded-3xl p-12 text-center luxury-shadow border border-[#1E1B4B]/8 space-y-4">
             <Ticket className="w-10 h-10 text-[#4C1D95]/40 mx-auto" aria-hidden="true" />
             <h2 className="font-serif text-2xl font-bold text-[#1E1B4B]">No Concert Tickets Yet</h2>

@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   Calendar,
   CheckCircle2,
   Download,
   MapPin,
   QrCode,
+  Search,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -15,10 +17,12 @@ import { VenueMapModal } from '../components/VenueMapModal';
 import type {
   Booking,
   BookingDraft,
+  CityRecord,
   RoutePage,
   ServiceId,
   ServiceItem,
   TravelDestination,
+  UserAccount,
 } from '../types';
 import { calculateBookingTotals, validateBookingStep } from '../utils/bookingLogic';
 import { formatDisplayDate, formatINR } from '../utils/format';
@@ -26,6 +30,9 @@ import { formatDisplayDate, formatINR } from '../utils/format';
 interface BookingFormPageProps {
   services: ServiceItem[];
   destinations?: TravelDestination[];
+  cities?: CityRecord[];
+  currentUser?: UserAccount | null;
+  onRequireAuth?: (contextLabel: string, onSuccess: (user: UserAccount) => void) => void;
   initialServiceId: ServiceId;
   initialPlanId?: string;
   onCompleteBooking: (booking: Booking) => void;
@@ -42,6 +49,9 @@ const STEPS = [
 export function BookingFormPage({
   services,
   destinations = [],
+  cities = [],
+  currentUser = null,
+  onRequireAuth,
   initialServiceId,
   initialPlanId,
   onCompleteBooking,
@@ -65,6 +75,7 @@ export function BookingFormPage({
         defaultService.plans[0];
 
   const [selectedDestId, setSelectedDestId] = useState<string>(defaultDest?.id || '');
+  const [citySearch, setCitySearch] = useState('');
   const [step, setStep] = useState(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
@@ -77,14 +88,43 @@ export function BookingFormPage({
     city: defaultService.id === 'travel' && defaultDest ? defaultDest.name : '',
     venue: defaultService.id === 'travel' && defaultDest ? `${defaultDest.name} Curated Stay` : '',
     guestCount: defaultService.isPerPerson ? 4 : 150,
-    customerName: '',
-    customerEmail: '',
-    customerPhone: '',
+    customerName: currentUser?.name || '',
+    customerEmail: currentUser?.email || '',
+    customerPhone: currentUser?.phone || '',
     notes: '',
     selectedAddonIds: [],
     eventType: 'Wedding',
     coverageDuration: 'Full Day (8 hrs)',
   });
+
+  useEffect(() => {
+    if (!currentUser) return;
+    setDraft((prev) => ({
+      ...prev,
+      customerName: prev.customerName || currentUser.name,
+      customerEmail: prev.customerEmail || currentUser.email,
+      customerPhone: prev.customerPhone || currentUser.phone,
+    }));
+  }, [currentUser]);
+
+  const filteredCities = useMemo(() => {
+    const q = citySearch.trim().toLowerCase();
+    if (!q) return cities;
+    return cities.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.state || '').toLowerCase().includes(q)
+    );
+  }, [cities, citySearch]);
+
+  const selectedCityRecord = useMemo(
+    () =>
+      cities.find((c) => c.name.trim().toLowerCase() === draft.city.trim().toLowerCase()) || null,
+    [cities, draft.city]
+  );
+
+  const citySuggestedVenues = useMemo(
+    () => selectedCityRecord?.venues ?? [],
+    [selectedCityRecord]
+  );
 
   const activeService = useMemo(
     () => services.find((s) => s.id === draft.serviceId) || services[0],
@@ -215,6 +255,7 @@ export function BookingFormPage({
 
     const newBooking: Booking = {
       id: `MMB-2026-${Math.floor(4200 + Math.random() * 5700)}`,
+      userId: currentUser?.id,
       serviceId: activeService.id,
       serviceTitle: activeService.title,
       planId: activePlan.id,
@@ -246,6 +287,21 @@ export function BookingFormPage({
       status: 'pending',
       createdAt: new Date().toISOString().slice(0, 10),
     } as Booking & { selectedAddonIds?: string[] };
+
+    if (!currentUser && onRequireAuth) {
+      onRequireAuth(`Complete ${activeService.title} (${activePlan.name})`, (authedUser) => {
+        const finalized: Booking = {
+          ...newBooking,
+          userId: authedUser.id,
+          customerName: newBooking.customerName || authedUser.name,
+          customerEmail: newBooking.customerEmail || authedUser.email,
+          customerPhone: newBooking.customerPhone || authedUser.phone,
+        };
+        onCompleteBooking(finalized);
+        setConfirmedBooking(finalized);
+      });
+      return;
+    }
 
     onCompleteBooking(newBooking);
     setConfirmedBooking(newBooking);
@@ -649,19 +705,123 @@ export function BookingFormPage({
                       htmlFor="event-city"
                       className="block text-sm font-medium text-[#1E1B4B] mb-1.5"
                     >
-                      City / Destination *
+                      {activeService.id === 'travel' ? 'Destination *' : 'City *'}
                     </label>
-                    <input
-                      id="event-city"
-                      type="text"
-                      placeholder="e.g. Chennai, Bengaluru, Goa"
-                      value={draft.city}
-                      onChange={(e) => setDraft((prev) => ({ ...prev, city: e.target.value }))}
-                      className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
-                    />
+                    {activeService.id !== 'travel' && cities.length > 0 ? (
+                      <div className="space-y-2">
+                        <div className="relative">
+                          <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                          <input
+                            type="text"
+                            value={citySearch}
+                            onChange={(e) => setCitySearch(e.target.value)}
+                            placeholder="Search Chennai, Coimbatore, Bangalore, Mumbai..."
+                            aria-label="Search cities"
+                            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#1E1B4B]/15 text-xs text-[#1E1B4B] bg-[#FAF8F5] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                          />
+                        </div>
+                        <select
+                          id="event-city"
+                          value={selectedCityRecord?.name || draft.city}
+                          onChange={(e) => {
+                            const nextCity = e.target.value;
+                            setDraft((prev) => {
+                              const nextCityObj = cities.find(
+                                (c) => c.name.toLowerCase() === nextCity.toLowerCase()
+                              );
+                              const venueStillValid = nextCityObj?.venues.some(
+                                (v) => v.name.toLowerCase() === prev.venue.trim().toLowerCase()
+                              );
+                              return {
+                                ...prev,
+                                city: nextCity,
+                                venue: venueStillValid ? prev.venue : '',
+                              };
+                            });
+                          }}
+                          className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] bg-white focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                        >
+                          <option value="">Select a city...</option>
+                          {(filteredCities.length > 0 ? filteredCities : cities).map((c) => (
+                            <option key={c.id} value={c.name}>
+                              {c.name}
+                              {c.state ? `, ${c.state}` : ''} ({c.venues.length} venues)
+                            </option>
+                          ))}
+                          {draft.city &&
+                            !cities.some(
+                              (c) => c.name.toLowerCase() === draft.city.trim().toLowerCase()
+                            ) && <option value={draft.city}>{draft.city}</option>}
+                        </select>
+                      </div>
+                    ) : (
+                      <input
+                        id="event-city"
+                        type="text"
+                        placeholder="e.g. Chennai, Bengaluru, Goa"
+                        value={draft.city}
+                        onChange={(e) => setDraft((prev) => ({ ...prev, city: e.target.value }))}
+                        className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                      />
+                    )}
                     {errors.city && <p className="text-xs text-[#DC2626] mt-1">{errors.city}</p>}
                   </div>
                 </div>
+
+                {activeService.id !== 'travel' && selectedCityRecord && (
+                  <div className="rounded-2xl bg-[#FAF8F5] border border-[#1E1B4B]/10 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#4C1D95] inline-flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Suggested Venues in {selectedCityRecord.name}
+                      </span>
+                      <span className="text-[11px] text-[#64748B]">
+                        Click to select or enter custom venue below
+                      </span>
+                    </div>
+                    {citySuggestedVenues.length === 0 ? (
+                      <p className="text-xs text-[#64748B]">
+                        No preset venues added for {selectedCityRecord.name} yet — enter your preferred venue below.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {citySuggestedVenues.map((venue) => {
+                          const isChosen =
+                            draft.venue.trim().toLowerCase() === venue.name.trim().toLowerCase();
+                          return (
+                            <button
+                              key={venue.id}
+                              type="button"
+                              onClick={() =>
+                                setDraft((prev) => ({
+                                  ...prev,
+                                  city: selectedCityRecord.name,
+                                  venue: venue.name,
+                                }))
+                              }
+                              className={`px-3 py-2 rounded-xl border text-left text-xs transition-all ${
+                                isChosen
+                                  ? 'border-[#4C1D95] bg-[#4C1D95] text-white shadow-sm'
+                                  : 'border-[#1E1B4B]/12 bg-white text-[#1E1B4B] hover:border-[#4C1D95]/50'
+                              }`}
+                            >
+                              <span className="font-semibold block">{venue.name}</span>
+                              {venue.type && (
+                                <span
+                                  className={`text-[10px] ${
+                                    isChosen ? 'text-white/80' : 'text-[#64748B]'
+                                  }`}
+                                >
+                                  {venue.type}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                   <div className="sm:col-span-2">
@@ -674,7 +834,11 @@ export function BookingFormPage({
                     <input
                       id="event-venue"
                       type="text"
-                      placeholder="e.g. ITC Grand Chola or Taj Coromandel"
+                      placeholder={
+                        selectedCityRecord
+                          ? `Select a ${selectedCityRecord.name} venue above or enter your preferred venue`
+                          : 'Select a city first or enter preferred venue'
+                      }
                       value={draft.venue}
                       onChange={(e) => setDraft((prev) => ({ ...prev, venue: e.target.value }))}
                       className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"

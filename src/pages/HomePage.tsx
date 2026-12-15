@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ConcertEvent, RoutePage, ServiceId, ServiceItem, TravelDestination } from '../types';
-import { GALLERY_ITEMS, IMAGES } from '../data/mockData';
+import { IMAGES } from '../data/mockData';
 import { calculateCountdown, formatDisplayDate, formatINR } from '../utils/format';
 import { SmartImage } from '../components/SmartImage';
 import { ServiceIcon } from '../components/ServiceIcon';
@@ -130,7 +130,14 @@ export function HomePage({
   // Target countdown 14 days ahead from mount for lively visual ticker
   const targetTimestamp = useMemo(() => Date.now() + (14 * 86400 + 7 * 3600 + 42 * 60 + 18) * 1000, []);
   const [countdown, setCountdown] = useState(() => calculateCountdown(targetTimestamp));
-  const [lightboxItem, setLightboxItem] = useState<(typeof GALLERY_ITEMS)[number] | null>(null);
+  const [lightboxItem, setLightboxItem] = useState<{
+    id: string;
+    title: string;
+    category: string;
+    location: string;
+    image: string;
+    span: string;
+  } | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -407,7 +414,7 @@ export function HomePage({
                     onClick={() => onSelectConcert(featuredConcert.id)}
                     className="btn-gold px-7 py-3.5 rounded-2xl text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap"
                   >
-                    Select Your Seats
+                    Book Tickets
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                   <button
@@ -508,27 +515,98 @@ export function HomePage({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-5 auto-rows-[230px]">
-          {GALLERY_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setLightboxItem(item)}
-              className={`group relative rounded-3xl overflow-hidden luxury-shadow text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B841] ${item.span}`}
-            >
-              <SmartImage
-                src={item.image}
-                alt={item.title}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1E1B4B]/85 via-[#1E1B4B]/20 to-transparent" />
-              <div className="absolute bottom-4 left-5 right-5 text-white">
-                <p className="text-xs text-[#F5B841] font-medium">
-                  {item.category} · {item.location}
-                </p>
-                <p className="font-serif text-lg font-semibold mt-0.5">{item.title}</p>
-              </div>
-            </button>
-          ))}
+          {(() => {
+            const dynamicItems: {
+              id: string;
+              title: string;
+              category: string;
+              location: string;
+              image: string;
+              span: string;
+            }[] = [];
+            const seen = new Set<string>();
+            services.forEach((svc) => {
+              const urls = Array.from(
+                new Set([...(svc.images ?? []), svc.image].filter(Boolean))
+              );
+              urls.forEach((url, i) => {
+                if (seen.has(url) || dynamicItems.length >= 6) return;
+                seen.add(url);
+                dynamicItems.push({
+                  id: `gal-svc-${svc.id}-${i}`,
+                  title: svc.title,
+                  category: svc.category,
+                  location: 'Curated Portfolio',
+                  image: url,
+                  span:
+                    dynamicItems.length === 0
+                      ? 'md:col-span-2 md:row-span-2'
+                      : dynamicItems.length === 3
+                      ? 'md:col-span-2 md:row-span-1'
+                      : 'md:col-span-1 md:row-span-1',
+                });
+              });
+            });
+            destinations.forEach((dest) => {
+              if (!dest.image || seen.has(dest.image) || dynamicItems.length >= 6) return;
+              seen.add(dest.image);
+              dynamicItems.push({
+                id: `gal-dest-${dest.id}`,
+                title: dest.name,
+                category: dest.region,
+                location: dest.name,
+                image: dest.image,
+                span: 'md:col-span-1 md:row-span-1',
+              });
+            });
+            concerts.forEach((c) => {
+              if (!c.image || seen.has(c.image) || dynamicItems.length >= 6) return;
+              seen.add(c.image);
+              dynamicItems.push({
+                id: `gal-con-${c.id}`,
+                title: c.title,
+                category: c.genre || 'Live Concert',
+                location: c.city,
+                image: c.image,
+                span: 'md:col-span-1 md:row-span-1',
+              });
+            });
+
+            if (dynamicItems.length === 0) {
+              return (
+                <div className="md:col-span-4 bg-white rounded-3xl p-10 text-center border border-[#1E1B4B]/8">
+                  <p className="font-serif text-xl font-bold text-[#1E1B4B]">
+                    Portfolio Gallery Awaits Uploads
+                  </p>
+                  <p className="text-sm text-[#64748B] mt-1">
+                    Upload service, travel, or concert showcase images from the Admin Console to feature them here.
+                  </p>
+                </div>
+              );
+            }
+
+            return dynamicItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setLightboxItem(item)}
+                className={`group relative rounded-3xl overflow-hidden luxury-shadow text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B841] ${item.span}`}
+              >
+                <SmartImage
+                  src={item.image}
+                  alt={item.title}
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1E1B4B]/85 via-[#1E1B4B]/20 to-transparent" />
+                <div className="absolute bottom-4 left-5 right-5 text-white">
+                  <p className="text-xs text-[#F5B841] font-medium">
+                    {item.category} · {item.location}
+                  </p>
+                  <p className="font-serif text-lg font-semibold mt-0.5">{item.title}</p>
+                </div>
+              </button>
+            ));
+          })()}
         </div>
       </section>
 

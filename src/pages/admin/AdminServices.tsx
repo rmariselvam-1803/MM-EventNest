@@ -4,11 +4,15 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  ImagePlus,
+  Images,
   Pencil,
   Plus,
+  RefreshCw,
   SlidersHorizontal,
   Star,
   Trash2,
+  Upload,
   X,
   XCircle,
 } from 'lucide-react';
@@ -20,6 +24,7 @@ import type {
   ServicePlan,
 } from '../../types';
 import { formatDisplayDate, formatINR } from '../../utils/format';
+import { SmartImage } from '../../components/SmartImage';
 
 interface AdminServicesProps {
   services: ServiceItem[];
@@ -72,6 +77,21 @@ interface AdminServicesProps {
     quotedPrice?: number,
     adminNote?: string
   ) => Promise<void> | void;
+  onUploadImage?: (dataUrl: string) => Promise<string>;
+  onAddServiceImage?: (
+    serviceId: ServiceId,
+    imageUrl: string,
+    makeCover?: boolean
+  ) => Promise<void> | void;
+  onReplaceServiceImage?: (
+    serviceId: ServiceId,
+    payload: { oldUrl?: string; newUrl?: string; setAsCover?: boolean }
+  ) => Promise<void> | void;
+  onDeleteServiceImage?: (serviceId: ServiceId, imageUrl: string) => Promise<void> | void;
+  onUpdateServiceDetails?: (
+    serviceId: ServiceId,
+    updates: { title?: string; tagline?: string; description?: string; image?: string }
+  ) => Promise<void> | void;
 }
 
 export function AdminServices({
@@ -86,6 +106,11 @@ export function AdminServices({
   onDeleteAddon = () => {},
   onUpdateAvailability = () => {},
   onReviewCustomization = () => {},
+  onUploadImage = async (d) => d,
+  onAddServiceImage = () => {},
+  onReplaceServiceImage = () => {},
+  onDeleteServiceImage = () => {},
+  onUpdateServiceDetails = () => {},
 }: AdminServicesProps) {
   const [subTab, setSubTab] = useState<'catalog' | 'customizations'>('catalog');
 
@@ -123,6 +148,82 @@ export function AdminServices({
   // Quote review inputs
   const [quoteAmounts, setQuoteAmounts] = useState<Record<string, string>>({});
   const [quoteNotes, setQuoteNotes] = useState<Record<string, string>>({});
+
+  // Service Image & Details states
+  const [uploadingServiceId, setUploadingServiceId] = useState<ServiceId | null>(null);
+  const [urlInputs, setUrlInputs] = useState<Record<string, string>>({});
+  const [imageErrors, setImageErrors] = useState<Record<string, string>>({});
+  const [detailsModal, setDetailsModal] = useState<ServiceItem | null>(null);
+  const [detailsTitle, setDetailsTitle] = useState('');
+  const [detailsTagline, setDetailsTagline] = useState('');
+  const [detailsDesc, setDetailsDesc] = useState('');
+
+  const readFileAndUpload = async (file: File): Promise<string> => {
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      throw new Error('Unsupported format. Please choose JPG, PNG, or WebP.');
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error('Image size must be under 5 MB.');
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read selected image.'));
+      reader.readAsDataURL(file);
+    });
+    return onUploadImage(dataUrl);
+  };
+
+  const handleUploadNewImage = async (serviceId: ServiceId, file: File) => {
+    setImageErrors((prev) => ({ ...prev, [serviceId]: '' }));
+    setUploadingServiceId(serviceId);
+    try {
+      const imageUrl = await readFileAndUpload(file);
+      await onAddServiceImage(serviceId, imageUrl, false);
+    } catch (err) {
+      setImageErrors((prev) => ({
+        ...prev,
+        [serviceId]: err instanceof Error ? err.message : 'Upload failed.',
+      }));
+    } finally {
+      setUploadingServiceId(null);
+    }
+  };
+
+  const handleReplaceImageFile = async (serviceId: ServiceId, oldUrl: string, file: File) => {
+    setImageErrors((prev) => ({ ...prev, [serviceId]: '' }));
+    setUploadingServiceId(serviceId);
+    try {
+      const newUrl = await readFileAndUpload(file);
+      await onReplaceServiceImage(serviceId, { oldUrl, newUrl });
+    } catch (err) {
+      setImageErrors((prev) => ({
+        ...prev,
+        [serviceId]: err instanceof Error ? err.message : 'Replace failed.',
+      }));
+    } finally {
+      setUploadingServiceId(null);
+    }
+  };
+
+  const openDetailsModal = (svc: ServiceItem) => {
+    setDetailsModal(svc);
+    setDetailsTitle(svc.title);
+    setDetailsTagline(svc.tagline);
+    setDetailsDesc(svc.description);
+  };
+
+  const handleSaveDetailsModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailsModal) return;
+    await onUpdateServiceDetails(detailsModal.id, {
+      title: detailsTitle.trim() || detailsModal.title,
+      tagline: detailsTagline.trim() || detailsModal.tagline,
+      description: detailsDesc.trim() || detailsModal.description,
+    });
+    setDetailsModal(null);
+  };
 
   const pendingQuoteCount = serviceCustomizations.filter((r) => r.status === 'pending_quote').length;
 
@@ -330,7 +431,157 @@ export function AdminServices({
                       Availability &amp; Policy
                     </button>
                   )}
-                  {service.id === 'travel' ? (
+                  <button
+                    type="button"
+                    onClick={() => openDetailsModal(service)}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#1E1B4B]/15 text-[#1E1B4B] hover:border-[#4C1D95] hover:text-[#4C1D95] transition-colors inline-flex items-center gap-1"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    Edit Title &amp; Info
+                  </button>
+                  {/* Service Multi-Image Gallery Manager (Available for EVERY Service including Travel) */}
+              <div className="rounded-2xl bg-[#FAF8F5] border border-[#1E1B4B]/8 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#4C1D95] inline-flex items-center gap-1.5">
+                      <Images className="w-3.5 h-3.5" aria-hidden="true" />
+                      Service Images Gallery ({(service.images?.length ? service.images : service.image ? [service.image] : []).length})
+                    </p>
+                    <p className="text-[11px] text-[#64748B]">
+                      Upload, replace, set cover, or delete photos for {service.shortTitle} (JPG, PNG, WebP up to 5 MB).
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1E1B4B] text-[#F5B841] text-xs font-semibold hover:bg-[#4C1D95] transition-colors">
+                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      {uploadingServiceId === service.id ? 'Uploading...' : 'Upload Image'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={uploadingServiceId === service.id}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void handleUploadNewImage(service.id, f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="url"
+                    value={urlInputs[service.id] || ''}
+                    onChange={(e) =>
+                      setUrlInputs((prev) => ({ ...prev, [service.id]: e.target.value }))
+                    }
+                    placeholder="Or paste image URL (https://... or /uploads/...)"
+                    className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-[#1E1B4B]/15 bg-white text-xs text-[#1E1B4B]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextUrl = (urlInputs[service.id] || '').trim();
+                      if (!nextUrl) return;
+                      void onAddServiceImage(service.id, nextUrl, false);
+                      setUrlInputs((prev) => ({ ...prev, [service.id]: '' }));
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-[#4C1D95]/25 bg-white text-xs font-semibold text-[#4C1D95] hover:bg-[#4C1D95] hover:text-white inline-flex items-center gap-1"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" /> Add URL
+                  </button>
+                </div>
+
+                {imageErrors[service.id] && (
+                  <p className="text-xs text-[#DC2626] bg-[#DC2626]/8 px-3 py-1.5 rounded-lg">
+                    {imageErrors[service.id]}
+                  </p>
+                )}
+
+                {(() => {
+                  const imgs = Array.from(
+                    new Set([...(service.images ?? []), service.image].filter(Boolean))
+                  );
+                  if (imgs.length === 0) {
+                    return (
+                      <p className="text-xs text-[#64748B] py-3 text-center">
+                        No images uploaded for this service yet.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                      {imgs.map((imgUrl, idx) => {
+                        const isCover = imgUrl === service.image || idx === 0;
+                        return (
+                          <div
+                            key={`${imgUrl}-${idx}`}
+                            className={`rounded-xl overflow-hidden bg-white border ${
+                              isCover ? 'border-[#F5B841] ring-1 ring-[#F5B841]' : 'border-[#1E1B4B]/10'
+                            }`}
+                          >
+                            <div className="relative aspect-[16/10] bg-[#1E1B4B]/5">
+                              <SmartImage
+                                src={imgUrl}
+                                alt={`${service.title} photo ${idx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                              {isCover && (
+                                <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#1E1B4B]/90 text-[#F5B841] text-[10px] font-bold">
+                                  Cover
+                                </span>
+                              )}
+                            </div>
+                            <div className="p-2 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                              {!isCover && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onReplaceServiceImage(service.id, {
+                                      oldUrl: imgUrl,
+                                      setAsCover: true,
+                                    })
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-[#FAF8F5] text-[#4C1D95] font-semibold hover:bg-[#4C1D95] hover:text-white transition-colors"
+                                >
+                                  Set Cover
+                                </button>
+                              )}
+                              <label className="cursor-pointer px-2 py-1 rounded-lg bg-[#FAF8F5] text-[#1E1B4B] font-semibold hover:bg-[#1E1B4B] hover:text-white transition-colors inline-flex items-center gap-1">
+                                <RefreshCw className="w-3 h-3" />
+                                Replace
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) void handleReplaceImageFile(service.id, imgUrl, f);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteServiceImage(service.id, imgUrl)}
+                                aria-label="Delete service image"
+                                className="p-1 rounded-lg text-[#DC2626] hover:bg-[#DC2626]/10"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {service.id === 'travel' ? (
                     onOpenTravelTab && (
                       <button
                         type="button"
@@ -351,6 +602,148 @@ export function AdminServices({
                     </button>
                   )}
                 </div>
+              </div>
+
+              {/* Service Multi-Image Gallery Manager (Available for EVERY Service including Travel) */}
+              <div className="rounded-2xl bg-[#FAF8F5] border border-[#1E1B4B]/8 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#4C1D95] inline-flex items-center gap-1.5">
+                      <Images className="w-3.5 h-3.5" aria-hidden="true" />
+                      Service Images Gallery ({(service.images?.length ? service.images : service.image ? [service.image] : []).length})
+                    </p>
+                    <p className="text-[11px] text-[#64748B]">
+                      Upload, replace, set cover, or delete photos for {service.shortTitle} (JPG, PNG, WebP up to 5 MB).
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1E1B4B] text-[#F5B841] text-xs font-semibold hover:bg-[#4C1D95] transition-colors">
+                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      {uploadingServiceId === service.id ? 'Uploading...' : 'Upload Image'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={uploadingServiceId === service.id}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void handleUploadNewImage(service.id, f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="url"
+                    value={urlInputs[service.id] || ''}
+                    onChange={(e) =>
+                      setUrlInputs((prev) => ({ ...prev, [service.id]: e.target.value }))
+                    }
+                    placeholder="Or paste image URL (https://... or /uploads/...)"
+                    className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-[#1E1B4B]/15 bg-white text-xs text-[#1E1B4B]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextUrl = (urlInputs[service.id] || '').trim();
+                      if (!nextUrl) return;
+                      void onAddServiceImage(service.id, nextUrl, false);
+                      setUrlInputs((prev) => ({ ...prev, [service.id]: '' }));
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-[#4C1D95]/25 bg-white text-xs font-semibold text-[#4C1D95] hover:bg-[#4C1D95] hover:text-white inline-flex items-center gap-1"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" /> Add URL
+                  </button>
+                </div>
+
+                {imageErrors[service.id] && (
+                  <p className="text-xs text-[#DC2626] bg-[#DC2626]/8 px-3 py-1.5 rounded-lg">
+                    {imageErrors[service.id]}
+                  </p>
+                )}
+
+                {(() => {
+                  const imgs = Array.from(
+                    new Set([...(service.images ?? []), service.image].filter(Boolean))
+                  );
+                  if (imgs.length === 0) {
+                    return (
+                      <p className="text-xs text-[#64748B] py-3 text-center">
+                        No images uploaded for this service yet.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                      {imgs.map((imgUrl, idx) => {
+                        const isCover = imgUrl === service.image || idx === 0;
+                        return (
+                          <div
+                            key={`${imgUrl}-${idx}`}
+                            className={`rounded-xl overflow-hidden bg-white border ${
+                              isCover ? 'border-[#F5B841] ring-1 ring-[#F5B841]' : 'border-[#1E1B4B]/10'
+                            }`}
+                          >
+                            <div className="relative aspect-[16/10] bg-[#1E1B4B]/5">
+                              <SmartImage
+                                src={imgUrl}
+                                alt={`${service.title} photo ${idx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                              {isCover && (
+                                <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#1E1B4B]/90 text-[#F5B841] text-[10px] font-bold">
+                                  Cover
+                                </span>
+                              )}
+                            </div>
+                            <div className="p-2 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                              {!isCover && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onReplaceServiceImage(service.id, {
+                                      oldUrl: imgUrl,
+                                      setAsCover: true,
+                                    })
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-[#FAF8F5] text-[#4C1D95] font-semibold hover:bg-[#4C1D95] hover:text-white transition-colors"
+                                >
+                                  Set Cover
+                                </button>
+                              )}
+                              <label className="cursor-pointer px-2 py-1 rounded-lg bg-[#FAF8F5] text-[#1E1B4B] font-semibold hover:bg-[#1E1B4B] hover:text-white transition-colors inline-flex items-center gap-1">
+                                <RefreshCw className="w-3 h-3" />
+                                Replace
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) void handleReplaceImageFile(service.id, imgUrl, f);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteServiceImage(service.id, imgUrl)}
+                                aria-label="Delete service image"
+                                className="p-1 rounded-lg text-[#DC2626] hover:bg-[#DC2626]/10"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               {service.id === 'travel' ? (
@@ -1052,6 +1445,74 @@ export function AdminServices({
               </button>
               <button type="submit" className="btn-gold px-5 py-2 rounded-xl text-xs font-semibold">
                 Save Availability
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Service Details Editor Modal */}
+      {detailsModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#1E1B4B]/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Edit ${detailsModal.title} details`}
+        >
+          <form
+            onSubmit={handleSaveDetailsModal}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-xl font-bold text-[#1E1B4B]">
+                Edit {detailsModal.shortTitle} Details
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDetailsModal(null)}
+                className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#FAF8F5]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1E1B4B] mb-1">Service Title</label>
+              <input
+                type="text"
+                required
+                value={detailsTitle}
+                onChange={(e) => setDetailsTitle(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#1E1B4B]/15 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1E1B4B] mb-1">Tagline</label>
+              <input
+                type="text"
+                value={detailsTagline}
+                onChange={(e) => setDetailsTagline(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#1E1B4B]/15 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1E1B4B] mb-1">Description</label>
+              <textarea
+                rows={3}
+                value={detailsDesc}
+                onChange={(e) => setDetailsDesc(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#1E1B4B]/15 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDetailsModal(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-[#64748B]"
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn-gold px-5 py-2 rounded-xl text-xs font-semibold">
+                Save Details
               </button>
             </div>
           </form>

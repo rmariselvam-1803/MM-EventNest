@@ -11,13 +11,16 @@ interface ConcertsPageProps {
 }
 
 export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
+  const [genreFilter, setGenreFilter] = useState('All');
   const [cityFilter, setCityFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [mapConcert, setMapConcert] = useState<ConcertEvent | null>(null);
 
-  const cities = ['All', ...Array.from(new Set(concerts.map((c) => c.city)))];
+  const genres = ['All', ...Array.from(new Set(concerts.map((c) => c.genre).filter(Boolean)))];
+  const cities = ['All', ...Array.from(new Set(concerts.map((c) => c.city).filter(Boolean)))];
 
   const filtered = concerts.filter((c) => {
+    const matchesGenre = genreFilter === 'All' || c.genre === genreFilter;
     const matchesCity = cityFilter === 'All' || c.city === cityFilter;
     const q = searchQuery.trim().toLowerCase();
     const matchesQuery =
@@ -25,8 +28,9 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
       c.title.toLowerCase().includes(q) ||
       c.artist.toLowerCase().includes(q) ||
       c.venue.toLowerCase().includes(q) ||
-      c.city.toLowerCase().includes(q);
-    return matchesCity && matchesQuery;
+      c.city.toLowerCase().includes(q) ||
+      c.genre.toLowerCase().includes(q);
+    return matchesGenre && matchesCity && matchesQuery;
   });
 
   return (
@@ -43,23 +47,43 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
           </p>
 
           <div className="mt-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter concerts by city">
-              {cities.map((city) => (
-                <button
-                  key={city}
-                  type="button"
-                  role="tab"
-                  aria-selected={cityFilter === city}
-                  onClick={() => setCityFilter(city)}
-                  className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                    cityFilter === city
-                      ? 'bg-[#F5B841] text-[#1E1B4B] font-semibold'
-                      : 'bg-white/10 text-white/85 hover:bg-white/20'
-                  }`}
-                >
-                  {city}
-                </button>
-              ))}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filter concerts by category">
+                {genres.map((genre) => (
+                  <button
+                    key={genre}
+                    type="button"
+                    role="tab"
+                    aria-selected={genreFilter === genre}
+                    onClick={() => setGenreFilter(genre)}
+                    className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                      genreFilter === genre
+                        ? 'bg-[#F5B841] text-[#1E1B4B] font-semibold'
+                        : 'bg-white/10 text-white/85 hover:bg-white/20'
+                    }`}
+                  >
+                    {genre}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filter concerts by city">
+                {cities.map((city) => (
+                  <button
+                    key={city}
+                    type="button"
+                    role="tab"
+                    aria-selected={cityFilter === city}
+                    onClick={() => setCityFilter(city)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      cityFilter === city
+                        ? 'bg-white text-[#1E1B4B] font-semibold'
+                        : 'bg-white/10 text-white/75 hover:bg-white/20'
+                    }`}
+                  >
+                    {city === 'All' ? 'All Cities' : city}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="relative w-full md:w-72">
@@ -102,6 +126,7 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
             <button
               type="button"
               onClick={() => {
+                setGenreFilter('All');
                 setCityFilter('All');
                 setSearchQuery('');
               }}
@@ -185,7 +210,7 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
                       className="w-full btn-gold py-3.5 px-6 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2"
                     >
                       <Ticket className="w-4 h-4" aria-hidden="true" />
-                      Select Seats (From {formatINR(concert.tierPrices.regular)})
+                      Book Tickets (From {formatINR(concert.tierPrices.regular)})
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>

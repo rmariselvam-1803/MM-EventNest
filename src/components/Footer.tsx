@@ -1,5 +1,5 @@
 import { Mail, MapPin, Phone } from 'lucide-react';
-import type { OfficeSettings, RoutePage, ServiceId } from '../types';
+import type { CityRecord, OfficeSettings, RoutePage, ServiceId, ServiceItem } from '../types';
 import { DEFAULT_OFFICE_SETTINGS } from '../utils/contactInfo';
 import { BrandLogo } from './BrandLogo';
 
@@ -7,12 +7,16 @@ interface FooterProps {
   onNavigate: (page: RoutePage) => void;
   onSelectService: (serviceId: ServiceId) => void;
   officeSettings?: OfficeSettings;
+  services?: ServiceItem[];
+  cities?: CityRecord[];
 }
 
 export function Footer({
   onNavigate,
   onSelectService,
   officeSettings = DEFAULT_OFFICE_SETTINGS,
+  services = [],
+  cities = [],
 }: FooterProps) {
   const cleanPhoneHref = `tel:${officeSettings.phone.replace(/[^+\d]/g, '')}`;
   const cleanEmailHref = `mailto:${officeSettings.email.trim()}`;
@@ -38,13 +42,16 @@ export function Footer({
               Signature Services
             </h3>
             <ul className="space-y-2.5 text-sm">
-              {[
-                { id: 'wedding' as ServiceId, label: 'Wedding Event Decoration' },
-                { id: 'travel' as ServiceId, label: 'Curated Travelling Packages' },
-                { id: 'concert' as ServiceId, label: 'Music Concerts & Ticketing' },
-                { id: 'party' as ServiceId, label: 'Birthday & Corporate Galas' },
-                { id: 'photography' as ServiceId, label: 'Photography & Videography' },
-              ].map((s) => (
+              {(services.length > 0
+                ? services.map((svc) => ({ id: svc.id, label: svc.title }))
+                : [
+                    { id: 'wedding' as ServiceId, label: 'Wedding Event Decoration' },
+                    { id: 'travel' as ServiceId, label: 'Curated Travelling Packages' },
+                    { id: 'concert' as ServiceId, label: 'Music Concerts & Ticketing' },
+                    { id: 'party' as ServiceId, label: 'Birthday & Corporate Galas' },
+                    { id: 'photography' as ServiceId, label: 'Photography & Videography' },
+                  ]
+              ).map((s) => (
                 <li key={s.id}>
                   <button
                     type="button"
@@ -118,7 +125,11 @@ export function Footer({
 
         <div className="mt-12 pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/55">
           <p>© {new Date().getFullYear()} MM EventNest Hospitality & Live Events Pvt. Ltd. All rights reserved.</p>
-          <p>Chennai · Bengaluru · Mumbai · Kochi · Goa</p>
+          <p>
+            {cities.length > 0
+              ? cities.slice(0, 6).map((c) => c.name).join(' · ')
+              : 'Chennai · Coimbatore · Bengaluru · Mumbai · Kochi'}
+          </p>
         </div>
       </div>
     </footer>

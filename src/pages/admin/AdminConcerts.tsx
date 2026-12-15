@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Calendar, MapPin, Music, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Calendar, MapPin, Music, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import type { ConcertEvent, SeatZone } from '../../types';
 import { generateConcertSeats, IMAGES } from '../../data/mockData';
 import { formatDisplayDate, formatINR } from '../../utils/format';
+import { SmartImage } from '../../components/SmartImage';
 
 interface AdminConcertsProps {
   concerts: ConcertEvent[];
@@ -13,12 +14,18 @@ interface AdminConcertsProps {
       title: string;
       artist: string;
       date: string;
+      time?: string;
       city: string;
       venue: string;
+      genre?: string;
+      description?: string;
+      image?: string;
+      isFeatured?: boolean;
     }
   ) => void;
   onDeleteConcert: (concertId: string) => void;
   onAddConcert: (concert: ConcertEvent) => void;
+  onUploadImage?: (dataUrl: string) => Promise<string>;
 }
 
 export function AdminConcerts({
@@ -27,6 +34,7 @@ export function AdminConcerts({
   onUpdateConcert,
   onDeleteConcert,
   onAddConcert,
+  onUploadImage = async (d) => d,
 }: AdminConcertsProps) {
   const [editingPricing, setEditingPricing] = useState<ConcertEvent | null>(null);
   const [vipPrice, setVipPrice] = useState('');
@@ -38,8 +46,16 @@ export function AdminConcerts({
   const [formTitle, setFormTitle] = useState('');
   const [formArtist, setFormArtist] = useState('');
   const [formDate, setFormDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [formTime, setFormTime] = useState('7:00 PM');
   const [formVenue, setFormVenue] = useState('');
   const [formCity, setFormCity] = useState('Chennai');
+  const [formGenre, setFormGenre] = useState('Live Arena Concert');
+  const [formDesc, setFormDesc] = useState(
+    'Live arena performance with VIP, Gold, and Regular reserved seating.'
+  );
+  const [formImage, setFormImage] = useState(IMAGES.concert);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageError, setImageError] = useState('');
 
   const openPriceEditor = (concert: ConcertEvent) => {
     setEditingPricing(concert);
@@ -54,8 +70,13 @@ export function AdminConcerts({
     setFormTitle(concert.title);
     setFormArtist(concert.artist);
     setFormDate(concert.date);
+    setFormTime(concert.time || '7:00 PM');
     setFormVenue(concert.venue);
     setFormCity(concert.city);
+    setFormGenre(concert.genre || 'Live Arena Concert');
+    setFormDesc(concert.description || '');
+    setFormImage(concert.image || IMAGES.concert);
+    setImageError('');
   };
 
   const openAddConcert = () => {
@@ -64,8 +85,40 @@ export function AdminConcerts({
     setFormTitle('');
     setFormArtist('');
     setFormDate(new Date().toISOString().slice(0, 10));
+    setFormTime('7:00 PM');
     setFormVenue('');
     setFormCity('Chennai');
+    setFormGenre('Live Arena Concert');
+    setFormDesc('Live arena performance with VIP, Gold, and Regular reserved seating.');
+    setFormImage(IMAGES.concert);
+    setImageError('');
+  };
+
+  const handlePosterUpload = async (file: File) => {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setImageError('Please select a JPG, PNG, or WebP image.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setImageError('Poster image must be under 5 MB.');
+      return;
+    }
+    setImageError('');
+    setUploadingImage(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image.'));
+        reader.readAsDataURL(file);
+      });
+      const url = await onUploadImage(dataUrl);
+      setFormImage(url);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : 'Poster upload failed.');
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const handleSavePrices = (e: React.FormEvent) => {
@@ -88,8 +141,12 @@ export function AdminConcerts({
         title: formTitle.trim(),
         artist: formArtist.trim(),
         date: formDate || editingDetails.date,
+        time: formTime.trim() || editingDetails.time,
         city: formCity.trim() || 'Chennai',
         venue: formVenue.trim(),
+        genre: formGenre.trim() || editingDetails.genre,
+        description: formDesc.trim() || editingDetails.description,
+        image: formImage.trim() || editingDetails.image,
       });
       setEditingDetails(null);
       return;
@@ -100,13 +157,14 @@ export function AdminConcerts({
       id: `con-${Date.now().toString().slice(-5)}`,
       title: formTitle.trim(),
       artist: formArtist.trim(),
-      genre: 'Live Arena Concert',
+      genre: formGenre.trim() || 'Live Arena Concert',
       date: formDate || new Date().toISOString().slice(0, 10),
-      time: '7:00 PM',
+      time: formTime.trim() || '7:00 PM',
       venue: formVenue.trim(),
       city: formCity.trim() || 'Chennai',
-      image: IMAGES.concert,
-      description: 'Live arena performance with VIP, Gold, and Regular reserved seating.',
+      image: formImage.trim() || IMAGES.concert,
+      description:
+        formDesc.trim() || 'Live arena performance with VIP, Gold, and Regular reserved seating.',
       tierPrices,
       seats: generateConcertSeats(tierPrices, []),
     };
@@ -156,20 +214,27 @@ export function AdminConcerts({
                 className="bg-white rounded-3xl p-6 luxury-shadow border border-[#1E1B4B]/8 space-y-5"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#4C1D95]">{concert.artist}</p>
-                    <h3 className="font-serif text-xl font-bold text-[#1E1B4B] mt-0.5">
-                      {concert.title}
-                    </h3>
-                    <div className="flex flex-wrap gap-4 text-xs text-[#64748B] mt-2">
-                      <span className="inline-flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
-                        {formatDisplayDate(concert.date)} · {concert.time}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                        {concert.venue}, {concert.city}
-                      </span>
+                  <div className="flex items-start gap-3 min-w-0">
+                    <SmartImage
+                      src={concert.image}
+                      alt={concert.title}
+                      className="w-16 h-16 rounded-2xl object-cover shrink-0 border border-[#1E1B4B]/10"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#4C1D95]">{concert.artist}</p>
+                      <h3 className="font-serif text-xl font-bold text-[#1E1B4B] mt-0.5 truncate">
+                        {concert.title}
+                      </h3>
+                      <div className="flex flex-wrap gap-3 text-xs text-[#64748B] mt-1.5">
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                          {formatDisplayDate(concert.date)} · {concert.time}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                          {concert.venue}, {concert.city}
+                        </span>
+                      </div>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -422,6 +487,66 @@ export function AdminConcerts({
                 value={formVenue}
                 onChange={(e) => setFormVenue(e.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl border border-[#1E1B4B]/15 text-sm"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#1E1B4B] mb-1">Time</label>
+                <input
+                  type="text"
+                  value={formTime}
+                  onChange={(e) => setFormTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#1E1B4B]/15 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#1E1B4B] mb-1">Category / Genre</label>
+                <input
+                  type="text"
+                  value={formGenre}
+                  onChange={(e) => setFormGenre(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#1E1B4B]/15 text-xs"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1E1B4B] mb-1">Poster Image</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="url"
+                  value={formImage}
+                  onChange={(e) => setFormImage(e.target.value)}
+                  placeholder="https://... or upload image"
+                  className="flex-1 px-3 py-2 rounded-xl border border-[#1E1B4B]/15 text-xs"
+                />
+                <label className="cursor-pointer px-3 py-2 rounded-xl bg-[#1E1B4B] text-[#F5B841] text-xs font-semibold inline-flex items-center gap-1 shrink-0">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingImage ? '...' : 'Upload'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    disabled={uploadingImage}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handlePosterUpload(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {imageError && <p className="text-[11px] text-[#DC2626] mt-1">{imageError}</p>}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1E1B4B] mb-1">Description</label>
+              <textarea
+                rows={2}
+                value={formDesc}
+                onChange={(e) => setFormDesc(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-[#1E1B4B]/15 text-xs"
               />
             </div>
 

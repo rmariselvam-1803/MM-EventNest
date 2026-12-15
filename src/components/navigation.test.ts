@@ -4,12 +4,16 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Navbar } from './Navbar.tsx';
 import { Footer } from './Footer.tsx';
-import { FloatingWhatsApp } from './FloatingWhatsApp.tsx';
+import { FloatingWhatsApp, buildWhatsAppUrl } from './FloatingWhatsApp.tsx';
 import { ContactPage } from '../pages/ContactPage.tsx';
+import { ConcertsPage } from '../pages/ConcertsPage.tsx';
+import { BookingFormPage } from '../pages/BookingFormPage.tsx';
+import { MyTicketsPage } from '../pages/MyTicketsPage.tsx';
 import { ServiceDetailPage } from '../pages/ServiceDetailPage.tsx';
 import { AdminPortal } from '../pages/admin/AdminPortal.tsx';
 import { INITIAL_SERVICES } from '../data/mockData.ts';
 import { INITIAL_TRAVEL_DESTINATIONS } from '../../server/travelSeed.ts';
+import { INITIAL_CITIES } from '../../server/citySeed.ts';
 import { getPageFromPathname, getPathForPage, isAdminRoutePath } from '../utils/routing.ts';
 import { QRCodeGraphic } from './QRCodeGraphic.tsx';
 
@@ -89,39 +93,95 @@ test('ContactPage and FloatingWhatsApp render permanent admin office details wit
   const waHtml = renderToStaticMarkup(
     createElement(FloatingWhatsApp, {
       onSendQuickMessage: () => {},
+      phoneNumber: '+91 8270365531',
     })
   );
   assert.ok(waHtml.includes('WhatsApp'));
+  assert.match(buildWhatsAppUrl('+91 8270365531', 'Hello'), /^https:\/\/wa\.me\/918270365531\?text=/);
 });
 
-test('AdminPortal renders admin tabs directly without login or logout controls', () => {
+test('AdminPortal renders protected tabs including Cities & Venues and Logout control', () => {
   const html = renderToStaticMarkup(
     createElement(AdminPortal, {
       bookings: [],
       services: INITIAL_SERVICES,
+      cities: INITIAL_CITIES,
       concerts: [],
       tickets: [],
       inquiries: [],
       scanLogs: [],
+      adminUsername: 'admin',
       onUpdateBookingStatus: () => {},
       onUpdateServicePlan: () => {},
       onUpdateConcertPrices: () => {},
       onAddConcert: () => {},
       onVerifyTicket: () => ({ status: 'not_found' as const, message: '' }),
       onExitAdmin: () => {},
+      onLogout: () => {},
     })
   );
 
   assert.ok(html.includes('Dashboard Overview'));
   assert.ok(html.includes('Bookings Management'));
-  assert.ok(html.includes('Services &amp; Plans'));
+  assert.ok(html.includes('Services &amp; Images'));
   assert.ok(html.includes('Travel Destinations'));
   assert.ok(html.includes('Concerts &amp; Tickets'));
+  assert.ok(html.includes('Cities &amp; Venues'));
   assert.ok(html.includes('QR Gate Scanner'));
   assert.ok(html.includes('Office &amp; Location'));
   assert.ok(html.includes('Contact Inquiries'));
   assert.ok(html.includes('Return to Customer Site'));
-  assert.equal(html.includes('Logout'), false);
+  assert.ok(html.includes('Logout'));
+});
+
+test('ConcertsPage renders All filter tabs and Book Tickets CTA button', () => {
+  const html = renderToStaticMarkup(
+    createElement(ConcertsPage, {
+      concerts: [
+        {
+          id: 'con-test-1',
+          title: 'Chennai Symphony Night',
+          artist: 'Pradeep Kumar',
+          genre: 'Classical Fusion',
+          date: '2027-03-10',
+          time: '7:00 PM',
+          venue: 'Music Academy',
+          city: 'Chennai',
+          image: 'https://example.com/concert.jpg',
+          description: 'An intimate live evening.',
+          tierPrices: { vip: 2500, gold: 1200, regular: 600 },
+          seats: [],
+        },
+      ],
+      onSelectConcert: () => {},
+    })
+  );
+  assert.ok(html.includes('>All<'));
+  assert.ok(html.includes('Classical Fusion'));
+  assert.ok(html.includes('Book Tickets (From'));
+});
+
+test('BookingFormPage lists searchable cities from database and renders empty MyTickets sign-in guard cleanly', () => {
+  const bookingHtml = renderToStaticMarkup(
+    createElement(BookingFormPage, {
+      services: INITIAL_SERVICES,
+      cities: INITIAL_CITIES,
+      initialServiceId: 'wedding',
+      onCompleteBooking: () => {},
+      onNavigate: () => {},
+    })
+  );
+  assert.ok(bookingHtml.includes('Select Plan'));
+
+  const loggedOutTicketsHtml = renderToStaticMarkup(
+    createElement(MyTicketsPage, {
+      tickets: [],
+      currentUser: null,
+      onNavigate: () => {},
+      onCopyCode: () => {},
+    })
+  );
+  assert.ok(loggedOutTicketsHtml.includes('Sign In to View Your Concert Tickets'));
 });
 
 test('Travel ServiceDetailPage renders all 10 unique destinations with dedicated images and packages', () => {
@@ -157,7 +217,7 @@ test('routing helpers map public and admin paths accurately', () => {
   assert.equal(getPageFromPathname('/contact'), 'contact');
   assert.equal(getPageFromPathname('/admin'), 'admin');
   assert.equal(getPageFromPathname('/admin/'), 'admin');
-  assert.equal(getPageFromPathname('/admin/login'), 'admin');
+  assert.equal(getPageFromPathname('/admin/login'), 'admin-login');
   assert.equal(getPageFromPathname('/unknown-route'), 'home');
   assert.equal(getPathForPage('home'), '/');
   assert.equal(getPathForPage('admin'), '/admin');

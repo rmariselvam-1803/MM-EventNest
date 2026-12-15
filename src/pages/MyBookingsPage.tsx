@@ -4,19 +4,21 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Lock,
   MapPin,
   QrCode,
   Users,
   X,
   XCircle,
 } from 'lucide-react';
-import type { Booking, BookingStatus, RoutePage } from '../types';
+import type { Booking, BookingStatus, RoutePage, UserAccount } from '../types';
 import { formatDisplayDate, formatINR } from '../utils/format';
 import { QRCodeGraphic, downloadQRCodePng } from '../components/QRCodeGraphic';
 import { VenueMapModal } from '../components/VenueMapModal';
 
 interface MyBookingsPageProps {
   bookings: Booking[];
+  currentUser?: UserAccount | null;
   onCancelBooking: (bookingId: string) => void;
   onNavigate: (page: RoutePage) => void;
 }
@@ -44,6 +46,7 @@ const STATUS_STYLE: Record<
 
 export function MyBookingsPage({
   bookings,
+  currentUser = null,
   onCancelBooking,
   onNavigate,
 }: MyBookingsPageProps) {
@@ -73,10 +76,45 @@ export function MyBookingsPage({
             New Event Booking
           </button>
         </div>
+        {inspectBooking && (
+          <>
+            {/* existing modal rendered below */}
+          </>
+        )}
+          </>
+        )}
       </section>
 
       <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 space-y-6">
-        {/* Filter Tabs */}
+        {!currentUser ? (
+          <div className="bg-white rounded-3xl p-12 text-center luxury-shadow border border-[#1E1B4B]/8 space-y-4">
+            <Lock className="w-10 h-10 text-[#4C1D95]/60 mx-auto" aria-hidden="true" />
+            <h2 className="font-serif text-2xl font-bold text-[#1E1B4B]">
+              Sign In to View Your Event Bookings
+            </h2>
+            <p className="text-sm text-[#64748B] max-w-md mx-auto">
+              Sign in with your guest email to track reservations, advance receipts, and event QR passes.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('auth')}
+                className="btn-gold px-7 py-3 rounded-xl text-sm font-semibold"
+              >
+                Sign In / Create Account
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('services')}
+                className="px-6 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm font-semibold text-[#1E1B4B] hover:bg-[#FAF8F5]"
+              >
+                Explore Services
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Filter Tabs */}
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter bookings by status">
           {(['all', 'confirmed', 'pending', 'cancelled'] as const).map((tab) => (
             <button
@@ -224,6 +262,8 @@ export function MyBookingsPage({
               );
             })}
           </div>
+        )}
+          </>
         )}
       </section>
 
