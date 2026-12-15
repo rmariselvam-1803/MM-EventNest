@@ -13,8 +13,113 @@ export type AdminTab =
   | 'overview'
   | 'bookings'
   | 'services'
+  | 'travel'
   | 'concerts'
-  | 'scanner';
+  | 'cities'
+  | 'scanner'
+  | 'office'
+  | 'inquiries';
+
+export interface CityVenue {
+  id: string;
+  name: string;
+  type: string;
+  address?: string;
+}
+
+export interface CityRecord {
+  id: string;
+  name: string;
+  state: string;
+  venues: CityVenue[];
+}
+
+export interface UserAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  createdAt: string;
+}
+
+export interface OfficeSettings {
+  officeName: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  phone: string;
+  email: string;
+  hours: string;
+  updatedAt: string;
+}
+
+export type TravelAccommodationTier = 'budget' | 'standard' | 'luxury';
+
+export type TravelTransportPreference =
+  | 'shared-coach'
+  | 'private-sedan'
+  | 'luxury-suv'
+  | 'custom-transfer';
+
+export type TravelQuotationStatus = 'pending_quote' | 'approved' | 'rejected';
+
+export interface TravelPackage {
+  id: string;
+  name: string;
+  subtitle: string;
+  price: number;
+  duration: string;
+  isPopular?: boolean;
+  description: string;
+  features: string[];
+}
+
+export interface TravelDestination {
+  id: string;
+  name: string;
+  duration: string;
+  region: string;
+  tagline: string;
+  description: string;
+  image: string;
+  packages: TravelPackage[];
+}
+
+export interface TravelCustomizationRequest {
+  id: string;
+  userId?: string;
+  destinationId: string;
+  destinationName: string;
+  packageId: string;
+  packageName: string;
+  basePackagePrice: number;
+  travellers: number;
+  accommodation: TravelAccommodationTier;
+  transportation: TravelTransportPreference;
+  additionalSightseeing: string;
+  preferredDate: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  notes?: string;
+  estimatedPrice: number | null;
+  requiresAdminApproval: boolean;
+  quotedPrice?: number;
+  adminNote?: string;
+  status: TravelQuotationStatus;
+  createdAt: string;
+}
+
+export interface ContactInquiry {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  topic: string;
+  message: string;
+  status: 'new' | 'resolved';
+  createdAt: string;
+}
 
 export type RoutePage =
   | 'home'
@@ -43,6 +148,49 @@ export interface ServicePlan {
   features: string[];
 }
 
+export interface ServiceAddon {
+  id: string;
+  name: string;
+  description?: string;
+  price: number | null;
+  unitLabel?: string;
+  requiresQuote?: boolean;
+  available?: boolean;
+}
+
+export interface ServiceCustomizationRequest {
+  id: string;
+  userId?: string;
+  serviceId: ServiceId;
+  serviceTitle: string;
+  planId: string;
+  planName: string;
+  basePackagePrice: number;
+  eventDate: string;
+  location: string;
+  expectedGuests: number;
+  eventType?: string;
+  coverageDuration?: string;
+  requestedArtistOrDirector?: string;
+  selectedAddons: {
+    id: string;
+    name: string;
+    price: number | null;
+    requiresQuote: boolean;
+  }[];
+  additionalChargesTotal: number;
+  customNotes: string;
+  estimatedPrice: number | null;
+  requiresAdminApproval: boolean;
+  quotedPrice?: number;
+  adminNote?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  status: TravelQuotationStatus;
+  createdAt: string;
+}
+
 export interface AudienceTicketTier {
   zone: SeatZone;
   name: string;
@@ -59,9 +207,14 @@ export interface ServiceItem {
   description: string;
   longDescription: string;
   image: string;
+  images?: string[];
   iconName: 'Heart' | 'Compass' | 'Music' | 'Sparkles' | 'Camera';
   isPerPerson?: boolean;
   startingPrice: number;
+  disclaimer?: string;
+  availabilityStatus?: string;
+  availabilityNote?: string;
+  additionalServices?: ServiceAddon[];
   plans: ServicePlan[];
   audienceTiers?: AudienceTicketTier[];
 }
@@ -93,6 +246,7 @@ export interface ConcertEvent {
 
 export interface Booking {
   id: string;
+  userId?: string;
   serviceId: ServiceId;
   serviceTitle: string;
   planId: string;
@@ -106,13 +260,21 @@ export interface Booking {
   customerPhone: string;
   notes?: string;
   totalAmount: number;
+  additionalCharges?: number;
+  selectedAddonIds?: string[];
+  selectedAddons?: { id: string; name: string; price: number }[];
+  eventType?: string;
+  coverageDuration?: string;
   advanceAmount: number;
   status: BookingStatus;
   createdAt: string;
+  checkedIn?: boolean;
+  checkedInAt?: string;
 }
 
 export interface TicketOrder {
   id: string;
+  userId?: string;
   ticketCode: string;
   concertId: string;
   concertTitle: string;
@@ -136,6 +298,7 @@ export interface TicketOrder {
 export interface ScanLogEntry {
   id: string;
   ticketCode: string;
+  passKind?: 'ticket' | 'booking';
   status: 'allowed' | 'already_used' | 'not_found';
   holderName?: string;
   concertTitle?: string;
@@ -161,6 +324,9 @@ export interface BookingDraft {
   customerEmail: string;
   customerPhone: string;
   notes: string;
+  selectedAddonIds?: string[];
+  eventType?: string;
+  coverageDuration?: string;
 }
 
 export interface PaymentInput {
@@ -172,3 +338,11 @@ export interface PaymentInput {
   holderName: string;
   holderEmail: string;
 }
+
+export type PendingAuthAction =
+  | { type: 'concert'; concertId: string }
+  | { type: 'booking'; serviceId: ServiceId; planId?: string }
+  | { type: 'confirm-booking' }
+  | { type: 'complete-ticket-checkout' }
+  | { type: 'my-tickets' }
+  | { type: 'my-bookings' };

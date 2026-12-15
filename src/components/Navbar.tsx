@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, X, User } from 'lucide-react';
+import { Menu, X, User, LogOut } from 'lucide-react';
 import type { RoutePage } from '../types';
 import { BrandLogo } from './BrandLogo';
 
@@ -7,17 +7,18 @@ interface NavbarProps {
   currentPage: RoutePage;
   onNavigate: (page: RoutePage) => void;
   userName: string | null;
+  onLogout?: () => void;
   bookingsCount: number;
   ticketsCount: number;
 }
 
 const NAV_LINKS: { label: string; page: RoutePage }[] = [
   { label: 'Home', page: 'home' },
-  { label: 'Services', page: 'services' },
+  { label: 'About', page: 'about' },
   { label: 'Concerts', page: 'concerts' },
   { label: 'My Bookings', page: 'my-bookings' },
   { label: 'My Tickets', page: 'my-tickets' },
-  { label: 'About', page: 'about' },
+  { label: 'Services', page: 'services' },
   { label: 'Contact', page: 'contact' },
 ];
 
@@ -25,6 +26,7 @@ export function Navbar({
   currentPage,
   onNavigate,
   userName,
+  onLogout,
   bookingsCount,
   ticketsCount,
 }: NavbarProps) {
@@ -91,15 +93,42 @@ export function Navbar({
         </nav>
 
         {/* Zone 3: Actions */}
-        <div className="hidden lg:flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => handleNav('auth')}
-            className="btn-gold px-5 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <User className="w-4 h-4" aria-hidden="true" />
-            {userName ? userName.split(' ')[0] : 'Sign In'}
-          </button>
+        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+          {userName ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleNav('my-tickets')}
+                className="btn-gold px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <User className="w-4 h-4" aria-hidden="true" />
+                {userName.split(' ')[0]}
+              </button>
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onLogout();
+                  }}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
+                >
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleNav('auth')}
+              className="btn-gold px-5 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <User className="w-4 h-4" aria-hidden="true" />
+              Sign In
+            </button>
+          )}
         </div>
 
         {/* Mobile Hamburger */}
@@ -145,15 +174,41 @@ export function Navbar({
               </button>
             );
           })}
-          <div className="pt-3 mt-3 border-t border-white/10">
-            <button
-              type="button"
-              onClick={() => handleNav('auth')}
-              className="w-full btn-gold px-4 py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
-            >
-              <User className="w-4 h-4" aria-hidden="true" />
-              {userName ? userName.split(' ')[0] : 'Sign In'}
-            </button>
+          <div className="pt-3 mt-3 border-t border-white/10 space-y-2">
+            {userName ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleNav('my-tickets')}
+                  className="w-full btn-gold px-4 py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
+                >
+                  <User className="w-4 h-4" aria-hidden="true" />
+                  {userName.split(' ')[0]}
+                </button>
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      onLogout();
+                    }}
+                    className="w-full px-4 py-2.5 rounded-xl bg-white/10 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+                  >
+                    <LogOut className="w-4 h-4" aria-hidden="true" />
+                    Sign Out
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleNav('auth')}
+                className="w-full btn-gold px-4 py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
+              >
+                <User className="w-4 h-4" aria-hidden="true" />
+                Sign In
+              </button>
+            )}
           </div>
         </div>
       )}

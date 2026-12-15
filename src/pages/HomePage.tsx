@@ -11,27 +11,23 @@ import {
   Headphones,
   X,
 } from 'lucide-react';
-import type { ConcertEvent, RoutePage, ServiceId, ServiceItem } from '../types';
-import { GALLERY_ITEMS, IMAGES, TESTIMONIALS } from '../data/mockData';
+import type { ConcertEvent, RoutePage, ServiceId, ServiceItem, TravelDestination } from '../types';
+import { IMAGES } from '../data/mockData';
 import { calculateCountdown, formatDisplayDate, formatINR } from '../utils/format';
 import { SmartImage } from '../components/SmartImage';
 import { ServiceIcon } from '../components/ServiceIcon';
 
 interface HomePageProps {
   services: ServiceItem[];
+  destinations?: TravelDestination[];
   concerts: ConcertEvent[];
+  activeBookingsCount?: number;
+  bookedSeatsCount?: number;
   onNavigate: (page: RoutePage) => void;
   onSelectService: (serviceId: ServiceId) => void;
   onSelectConcert: (concertId: string) => void;
   onStartBooking: (serviceId: ServiceId, planId?: string) => void;
 }
-
-const STATS = [
-  { target: 1450, suffix: '+', label: 'Luxury Events Orchestrated' },
-  { target: 85000, suffix: '+', label: 'Live Concert Seats Booked' },
-  { target: 98, suffix: '%', label: 'Client Satisfaction Score' },
-  { target: 18, suffix: '', label: 'Destination Cities Covered' },
-];
 
 const HOW_IT_WORKS = [
   {
@@ -111,18 +107,37 @@ function AnimatedCounter({ target, suffix }: { target: number; suffix: string })
 
 export function HomePage({
   services,
+  destinations = [],
   concerts,
+  activeBookingsCount = 0,
+  bookedSeatsCount = 0,
   onNavigate,
   onSelectService,
   onSelectConcert,
   onStartBooking,
 }: HomePageProps) {
   const featuredConcert = concerts.find((c) => c.isFeatured) || concerts[0];
+  const defaultService = services[0];
+  const defaultPlan =
+    defaultService?.plans.find((p) => p.isPopular) || defaultService?.plans[0];
+  const liveStats = [
+    { target: activeBookingsCount, suffix: '', label: 'Active Event Bookings' },
+    { target: bookedSeatsCount, suffix: '', label: 'Concert Seats Booked' },
+    { target: concerts.length, suffix: '', label: 'Upcoming Live Concerts' },
+    { target: services.length, suffix: '', label: 'Service Divisions Live' },
+  ];
 
   // Target countdown 14 days ahead from mount for lively visual ticker
   const targetTimestamp = useMemo(() => Date.now() + (14 * 86400 + 7 * 3600 + 42 * 60 + 18) * 1000, []);
   const [countdown, setCountdown] = useState(() => calculateCountdown(targetTimestamp));
-  const [lightboxItem, setLightboxItem] = useState<(typeof GALLERY_ITEMS)[number] | null>(null);
+  const [lightboxItem, setLightboxItem] = useState<{
+    id: string;
+    title: string;
+    category: string;
+    location: string;
+    image: string;
+    span: string;
+  } | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -206,7 +221,9 @@ export function HomePage({
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-white truncate">{svc.shortTitle}</p>
                           <p className="text-xs text-white/65 truncate">
-                            {svc.isPerPerson ? 'Per person packages' : '3 curated tiers'}
+                            {svc.id === 'travel'
+                              ? `${destinations.length || 10} destinations · 3 tiers each`
+                              : `${svc.plans.length} curated tiers`}
                           </p>
                         </div>
                       </div>
@@ -217,23 +234,25 @@ export function HomePage({
                   ))}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onStartBooking('wedding', 'wed-premium')}
-                  className="w-full py-3 rounded-xl bg-white text-[#1E1B4B] hover:bg-[#FAF8F5] font-semibold text-sm transition-colors"
-                >
-                  Start Custom Event Booking
-                </button>
+                {defaultService && (
+                  <button
+                    type="button"
+                    onClick={() => onStartBooking(defaultService.id, defaultPlan?.id)}
+                    className="w-full py-3 rounded-xl bg-white text-[#1E1B4B] hover:bg-[#FAF8F5] font-semibold text-sm transition-colors"
+                  >
+                    Start Custom Event Booking
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 2. Animated Stats Strip */}
+      {/* 2. Live Platform Stats Strip */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-10 relative z-20">
         <div className="bg-white rounded-3xl luxury-shadow border border-[#1E1B4B]/8 p-6 sm:p-8 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
-          {STATS.map((stat) => (
+          {liveStats.map((stat) => (
             <div key={stat.label} className="text-center lg:text-left">
               <p className="font-serif text-3xl sm:text-4xl font-bold text-[#1E1B4B]">
                 <AnimatedCounter target={stat.target} suffix={stat.suffix} />
@@ -284,7 +303,9 @@ export function HomePage({
                       <ServiceIcon name={service.iconName} className="w-4 h-4" />
                     </span>
                     <span className="text-xs font-medium text-white/90">
-                      {service.category} · {service.plans.length} Plans
+                      {service.id === 'travel'
+                        ? `${service.category} · ${destinations.length || 10} Destinations`
+                        : `${service.category} · ${service.plans.length} Plans`}
                     </span>
                   </div>
                   <span className="text-sm font-semibold text-[#F5B841] tabular-nums">
@@ -305,14 +326,16 @@ export function HomePage({
 
                 <div className="pt-4 border-t border-[#1E1B4B]/8 flex items-center justify-between gap-4">
                   <span className="text-xs text-[#64748B] tabular-nums">
-                    {service.plans.map((p) => p.name).join(' · ')}
+                    {service.id === 'travel'
+                      ? 'Economy · Standard · Luxury'
+                      : service.plans.map((p) => p.name).join(' · ')}
                   </span>
                   <button
                     type="button"
                     onClick={() => onSelectService(service.id)}
                     className="text-sm font-semibold text-[#1E1B4B] hover:text-[#4C1D95] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
-                    View Plans
+                    {service.id === 'travel' ? 'Explore Destinations' : 'View Plans'}
                     <ArrowRight className="w-4 h-4 text-[#F5B841]" aria-hidden="true" />
                   </button>
                 </div>
@@ -391,7 +414,7 @@ export function HomePage({
                     onClick={() => onSelectConcert(featuredConcert.id)}
                     className="btn-gold px-7 py-3.5 rounded-2xl text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap"
                   >
-                    Select Your Seats
+                    Book Tickets
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                   <button
@@ -479,39 +502,7 @@ export function HomePage({
         </div>
       </section>
 
-      {/* 7. Client Testimonials */}
-      <section className="hero-gradient py-20 lg:py-24 text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl mb-12">
-            <p className="text-sm font-semibold text-[#F5B841]">Client Stories</p>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold text-white mt-2">
-              Trusted by Families, Artists &amp; Corporate Leaders
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
-            {TESTIMONIALS.map((item) => (
-              <blockquote
-                key={item.id}
-                className="glass-card-dark rounded-3xl p-7 flex flex-col justify-between gap-6"
-              >
-                <p className="text-sm sm:text-base text-white/90 leading-relaxed font-normal">
-                  “{item.quote}”
-                </p>
-                <footer className="pt-4 border-t border-white/15">
-                  <p className="font-serif text-lg font-semibold text-white">{item.name}</p>
-                  <p className="text-xs text-[#F5B841] mt-0.5">
-                    {item.role} · {item.location}
-                  </p>
-                  <p className="text-xs text-white/65 mt-1">{item.metric}</p>
-                </footer>
-              </blockquote>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* 8. Curated Event Gallery */}
+      {/* 7. Curated Event Gallery */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-24">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12">
           <div>
@@ -524,27 +515,98 @@ export function HomePage({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-5 auto-rows-[230px]">
-          {GALLERY_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setLightboxItem(item)}
-              className={`group relative rounded-3xl overflow-hidden luxury-shadow text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B841] ${item.span}`}
-            >
-              <SmartImage
-                src={item.image}
-                alt={item.title}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1E1B4B]/85 via-[#1E1B4B]/20 to-transparent" />
-              <div className="absolute bottom-4 left-5 right-5 text-white">
-                <p className="text-xs text-[#F5B841] font-medium">
-                  {item.category} · {item.location}
-                </p>
-                <p className="font-serif text-lg font-semibold mt-0.5">{item.title}</p>
-              </div>
-            </button>
-          ))}
+          {(() => {
+            const dynamicItems: {
+              id: string;
+              title: string;
+              category: string;
+              location: string;
+              image: string;
+              span: string;
+            }[] = [];
+            const seen = new Set<string>();
+            services.forEach((svc) => {
+              const urls = Array.from(
+                new Set([...(svc.images ?? []), svc.image].filter(Boolean))
+              );
+              urls.forEach((url, i) => {
+                if (seen.has(url) || dynamicItems.length >= 6) return;
+                seen.add(url);
+                dynamicItems.push({
+                  id: `gal-svc-${svc.id}-${i}`,
+                  title: svc.title,
+                  category: svc.category,
+                  location: 'Curated Portfolio',
+                  image: url,
+                  span:
+                    dynamicItems.length === 0
+                      ? 'md:col-span-2 md:row-span-2'
+                      : dynamicItems.length === 3
+                      ? 'md:col-span-2 md:row-span-1'
+                      : 'md:col-span-1 md:row-span-1',
+                });
+              });
+            });
+            destinations.forEach((dest) => {
+              if (!dest.image || seen.has(dest.image) || dynamicItems.length >= 6) return;
+              seen.add(dest.image);
+              dynamicItems.push({
+                id: `gal-dest-${dest.id}`,
+                title: dest.name,
+                category: dest.region,
+                location: dest.name,
+                image: dest.image,
+                span: 'md:col-span-1 md:row-span-1',
+              });
+            });
+            concerts.forEach((c) => {
+              if (!c.image || seen.has(c.image) || dynamicItems.length >= 6) return;
+              seen.add(c.image);
+              dynamicItems.push({
+                id: `gal-con-${c.id}`,
+                title: c.title,
+                category: c.genre || 'Live Concert',
+                location: c.city,
+                image: c.image,
+                span: 'md:col-span-1 md:row-span-1',
+              });
+            });
+
+            if (dynamicItems.length === 0) {
+              return (
+                <div className="md:col-span-4 bg-white rounded-3xl p-10 text-center border border-[#1E1B4B]/8">
+                  <p className="font-serif text-xl font-bold text-[#1E1B4B]">
+                    Portfolio Gallery Awaits Uploads
+                  </p>
+                  <p className="text-sm text-[#64748B] mt-1">
+                    Upload service, travel, or concert showcase images from the Admin Console to feature them here.
+                  </p>
+                </div>
+              );
+            }
+
+            return dynamicItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setLightboxItem(item)}
+                className={`group relative rounded-3xl overflow-hidden luxury-shadow text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B841] ${item.span}`}
+              >
+                <SmartImage
+                  src={item.image}
+                  alt={item.title}
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1E1B4B]/85 via-[#1E1B4B]/20 to-transparent" />
+                <div className="absolute bottom-4 left-5 right-5 text-white">
+                  <p className="text-xs text-[#F5B841] font-medium">
+                    {item.category} · {item.location}
+                  </p>
+                  <p className="font-serif text-lg font-semibold mt-0.5">{item.title}</p>
+                </div>
+              </button>
+            ));
+          })()}
         </div>
       </section>
 

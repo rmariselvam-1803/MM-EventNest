@@ -1,9 +1,12 @@
 import type {
+  Booking,
   BookingDraft,
   PaymentInput,
   Seat,
   SeatZone,
   TicketOrder,
+  TravelAccommodationTier,
+  TravelTransportPreference,
 } from '../types';
 
 export interface BookingTotals {
@@ -15,10 +18,13 @@ export interface BookingTotals {
 export function calculateBookingTotals(
   planPrice: number,
   guestCount: number,
-  isPerPerson: boolean = false
+  isPerPerson: boolean = false,
+  additionalCharges: number = 0
 ): BookingTotals {
   const multiplier = isPerPerson ? Math.max(1, Math.floor(guestCount || 1)) : 1;
-  const subtotal = Math.max(0, Math.round(planPrice * multiplier));
+  const base = Math.max(0, Math.round(planPrice * multiplier));
+  const extras = Math.max(0, Math.round(additionalCharges || 0));
+  const subtotal = base + extras;
   const advanceAmount = Math.round(subtotal * 0.3);
   const balanceAmount = subtotal - advanceAmount;
   return { subtotal, advanceAmount, balanceAmount };
@@ -142,15 +148,39 @@ export function validateCheckoutPayment(
 
 export interface ScanVerificationResult {
   status: 'allowed' | 'already_used' | 'not_found';
+  kind?: 'ticket' | 'booking';
   ticket?: TicketOrder;
+  booking?: Booking;
   message: string;
+}
+
+/** Extracts normalized pass code from raw manual input or structured QR payload text. */
+export function extractPassCode(rawCode: string): string {
+  const trimmed = rawCode.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { code?: string; ticketCode?: string; id?: string };
+      const candidate = parsed.code || parsed.ticketCode || parsed.id;
+      if (typeof candidate === 'string' && candidate.trim()) {
+        return candidate.trim().toUpperCase();
+      }
+    } catch {
+      // Fall through to plain-text parsing
+    }
+  }
+  const pipeMatch = trimmed.match(/(MM[TB]-[A-Z0-9-]+)/i);
+  if (pipeMatch?.[1]) {
+    return pipeMatch[1].toUpperCase();
+  }
+  return trimmed.toUpperCase();
 }
 
 export function verifyTicketScan(
   rawCode: string,
   tickets: TicketOrder[]
 ): ScanVerificationResult {
-  const normalized = rawCode.trim().toUpperCase();
+  const normalized = extractPassCode(rawCode);
   if (!normalized) {
     return {
       status: 'not_found',
@@ -172,6 +202,7 @@ export function verifyTicketScan(
   if (found.scanned) {
     return {
       status: 'already_used',
+      kind: 'ticket',
       ticket: found,
       message: `Already Used — Checked in at ${found.scannedAt ?? 'earlier today'}.`,
     };
@@ -179,7 +210,201 @@ export function verifyTicketScan(
 
   return {
     status: 'allowed',
+    kind: 'ticket',
     ticket: found,
-    message: 'Entry Allowed — Valid ticket verified for gate admission.',
+    message: 'Entry Allowed — Valid concert ticket verified for gate admission.',
+  };
+}
+
+/** Verifies either a concert ticket (MMT-...) or a service booking pass (MMB-...). */
+export function verifyPassScan(
+  rawCode: string,
+  tickets: TicketOrder[],
+  bookings: Booking[]
+): ScanVerificationResult {
+  const normalized = extractPassCode(rawCode);
+  if (!normalized) {
+    return {
+      status: 'not_found',
+      message: 'Please enter or scan a ticket or booking QR code.',
+    };
+  }
+
+  const foundTicket = tickets.find(
+    (t) => t.ticketCode.toUpperCase() === normalized || t.id.toUpperCase() === normalized
+  );
+  if (foundTicket) {
+    return verifyTicketScan(normalized, tickets);
+  }
+
+  const foundBooking = bookings.find((b) => b.id.toUpperCase() === normalized);
+  if (!foundBooking) {
+    return {
+      status: 'not_found',
+      message: `No valid ticket or event booking pass matches "${normalized}".`,
+    };
+  }
+
+  if (foundBooking.status === 'cancelled') {
+    return {
+      status: 'not_found',
+      kind: 'booking',
+      booking: foundBooking,
+      message: `Booking "${foundBooking.id}" was cancelled and is not valid for check-in.`,
+    };
+  }
+
+  if (foundBooking.checkedIn) {
+    return {
+      status: 'already_used',
+      kind: 'booking',
+      booking: foundBooking,
+      message: `Already Checked In — ${foundBooking.serviceTitle} pass checked in at ${
+        foundBooking.checkedInAt ?? 'earlier today'
+      }.`,
+    };
+  }
+
+  return {
+    status: 'allowed',
+    kind: 'booking',
+    booking: foundBooking,
+    message: `Entry Allowed — Valid ${foundBooking.serviceTitle} booking verified (${foundBooking.city}).`,
+  };
+}
+
+export interface TravelCustomizationEstimate {
+  baseTotal: number;
+  accommodationAdjustment: number;
+  transportAdjustment: number;
+  estimatedPrice: number | null;
+  requiresAdminApproval: boolean;
+  pricingReason: string;
+}
+
+const ACCOMMODATION_RANK: Record<TravelAccommodationTier, number> = {
+  budget: 1,
+  standard: 2,
+  luxury: 3,
+};
+
+function inferPackageRank(packageName: string): number {
+  const lower = packageName.trim().toLowerCase();
+  if (lower.includes('luxury') || lower.includes('royal')) return 3;
+  if (lower.includes('standard') || lower.includes('premium')) return 2;
+  return 1;
+}
+
+export interface ServiceCustomizationEstimate {
+  basePackagePrice: number;
+  additionalChargesTotal: number;
+  estimatedPrice: number | null;
+  requiresAdminApproval: boolean;
+  pricingReason: string;
+}
+
+export function calculateServiceCustomizationEstimate(input: {
+  basePackagePrice: number;
+  selectedAddons: {
+    id: string;
+    name: string;
+    price: number | null;
+    requiresQuote?: boolean;
+  }[];
+  customNotes?: string;
+  requestedArtistOrDirector?: string;
+  coverageDuration?: string;
+}): ServiceCustomizationEstimate {
+  const basePackagePrice = Math.max(0, Math.round(Number(input.basePackagePrice) || 0));
+  let additionalChargesTotal = 0;
+  let requiresAdminApproval = false;
+  const quoteReasons: string[] = [];
+
+  for (const addon of input.selectedAddons) {
+    if (addon.requiresQuote || addon.price === null || !Number.isFinite(Number(addon.price))) {
+      requiresAdminApproval = true;
+      quoteReasons.push(addon.name);
+    } else {
+      additionalChargesTotal += Math.max(0, Math.round(Number(addon.price)));
+    }
+  }
+
+  if (input.requestedArtistOrDirector?.trim()) {
+    requiresAdminApproval = true;
+    quoteReasons.push('Artist / Music Director booking request');
+  }
+  if (input.coverageDuration === 'Multi-Day Coverage') {
+    requiresAdminApproval = true;
+    quoteReasons.push('Multi-day coverage schedule');
+  }
+  if (input.customNotes?.trim()) {
+    requiresAdminApproval = true;
+    quoteReasons.push('Custom requirements note');
+  }
+
+  const knownSubtotal = basePackagePrice + additionalChargesTotal;
+
+  return {
+    basePackagePrice,
+    additionalChargesTotal,
+    estimatedPrice: requiresAdminApproval ? null : knownSubtotal,
+    requiresAdminApproval,
+    pricingReason: requiresAdminApproval
+      ? `${quoteReasons.join(', ')} require separate admin quotation & availability verification (published base + fixed add-ons subtotal: ₹${knownSubtotal.toLocaleString('en-IN')}).`
+      : 'Valid instant estimate calculated from published package rate and fixed additional services.',
+  };
+}
+
+export function calculateTravelCustomizationEstimate(input: {
+  basePackagePrice: number;
+  packageName: string;
+  travellers: number;
+  accommodation: TravelAccommodationTier;
+  transportation: TravelTransportPreference;
+  additionalSightseeing: string;
+}): TravelCustomizationEstimate {
+  const travellers = Math.max(1, Math.floor(Number(input.travellers) || 1));
+  const baseTotal = Math.max(0, Math.round(input.basePackagePrice * travellers));
+  const pkgRank = inferPackageRank(input.packageName);
+  const accRank = ACCOMMODATION_RANK[input.accommodation];
+
+  let accommodationAdjustment = 0;
+  let requiresAdminApproval = false;
+  const reasons: string[] = [];
+
+  if (accRank > pkgRank) {
+    const perPersonUpgrade = accRank === 3 && pkgRank === 1 ? 5000 : accRank === 3 ? 3500 : 2000;
+    accommodationAdjustment = perPersonUpgrade * travellers;
+  } else if (accRank < pkgRank) {
+    requiresAdminApproval = true;
+    reasons.push('Custom accommodation tier change');
+  }
+
+  let transportAdjustment = 0;
+  if (input.transportation === 'private-sedan') {
+    transportAdjustment = pkgRank >= 2 ? 0 : 3500;
+  } else if (input.transportation === 'luxury-suv') {
+    transportAdjustment = pkgRank === 3 ? 0 : 7500;
+  } else if (input.transportation === 'custom-transfer') {
+    requiresAdminApproval = true;
+    reasons.push('Custom transport arrangement');
+  }
+
+  if (input.additionalSightseeing.trim().length > 0) {
+    requiresAdminApproval = true;
+    reasons.push('Additional sightseeing spots');
+  }
+
+  const calculatedTotal = baseTotal + accommodationAdjustment + transportAdjustment;
+
+  return {
+    baseTotal,
+    accommodationAdjustment,
+    transportAdjustment,
+    estimatedPrice: requiresAdminApproval ? null : calculatedTotal,
+    requiresAdminApproval,
+    pricingReason: requiresAdminApproval
+      ? `${reasons.join(' + ')} require admin quotation approval (base estimate ${calculatedTotal.toLocaleString('en-IN')}).`
+      : 'Instant estimated package total calculated from published rates.',
   };
 }

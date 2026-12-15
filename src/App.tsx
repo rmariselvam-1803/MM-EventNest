@@ -7,43 +7,90 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import type {
   Booking,
   BookingStatus,
+  CityRecord,
   ConcertEvent,
+  ContactInquiry,
+  OfficeSettings,
   RoutePage,
   ScanLogEntry,
   SeatZone,
+  ServiceCustomizationRequest,
   ServiceId,
   ServiceItem,
   ServicePlan,
   TicketOrder,
   ToastMessage,
+  TravelAccommodationTier,
+  TravelCustomizationRequest,
+  TravelDestination,
+  TravelTransportPreference,
+  UserAccount,
 } from './types';
-import {
-  INITIAL_BOOKINGS,
-  INITIAL_CONCERTS,
-  INITIAL_SERVICES,
-  INITIAL_TICKETS,
-} from './data/mockData';
+import { INITIAL_SERVICES } from './data/mockData';
+import { INITIAL_TRAVEL_DESTINATIONS } from '../server/travelSeed';
+import { INITIAL_CITIES } from '../server/citySeed';
 import type { ScanVerificationResult } from './utils/bookingLogic';
 import {
+  addAdminServiceImage,
   AdminUnauthorizedError,
+  BackendUnavailableError,
   cancelCustomerBooking,
+  createAdminCity,
+  createAdminCityVenue,
   createAdminConcert,
+  createAdminDestination,
+  createAdminDestinationPackage,
+  createAdminServiceAddon,
+  createAdminServicePlan,
+  createContactInquiry,
   createCustomerBooking,
+  createServiceCustomization,
+  createTravelCustomization,
+  deleteAdminBooking,
+  deleteAdminCity,
+  deleteAdminCityVenue,
+  deleteAdminConcert,
+  deleteAdminDestination,
+  deleteAdminDestinationPackage,
+  deleteAdminInquiry,
+  deleteAdminServiceAddon,
+  deleteAdminServiceImage,
+  deleteAdminServicePlan,
   fetchAdminDashboard,
   fetchAdminSession,
+  fetchCustomerOrders,
+  fetchCustomerSession,
   fetchStorefront,
   loginAdmin,
   logoutAdmin,
+  logoutCustomer,
   purchaseConcertTickets,
+  replaceAdminServiceImage,
+  reviewAdminServiceCustomization,
+  reviewAdminTravelCustomization,
   updateAdminBookingStatus,
+  updateAdminCity,
+  updateAdminCityVenue,
+  updateAdminConcert,
   updateAdminConcertPrices,
+  updateAdminDestination,
+  updateAdminDestinationPackage,
+  updateAdminInquiryStatus,
+  updateAdminOfficeSettings,
+  updateAdminServiceAddon,
+  updateAdminServiceAvailability,
+  updateAdminServiceDetails,
   updateAdminServicePlan,
+  uploadAdminMediaImage,
+  uploadTravelDestinationImage,
   verifyAdminTicket,
 } from './utils/adminApi';
 import { getPageFromPathname, getPathForPage, normalizePathname } from './utils/routing';
+import { DEFAULT_OFFICE_SETTINGS } from './utils/contactInfo';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
+import { CustomerAuthModal } from './components/CustomerAuthModal';
 import { ToastContainer } from './components/ToastContainer';
 import { SkeletonLoader } from './components/SkeletonLoader';
 import { HomePage } from './pages/HomePage';
@@ -57,18 +104,14 @@ import { MyTicketsPage } from './pages/MyTicketsPage';
 import { MyBookingsPage } from './pages/MyBookingsPage';
 import { AuthPage } from './pages/AuthPage';
 import { AboutPage } from './pages/AboutPage';
-import { ContactPage } from './pages/ContactPage';
-import { AdminLoginPage } from './pages/admin/AdminLoginPage';
+import { ContactPage, type ContactInquiryPayload } from './pages/ContactPage';
 
 const AdminPortal = lazy(() =>
   import('./pages/admin/AdminPortal').then((mod) => ({ default: mod.AdminPortal }))
 );
-
-interface AdminAuthState {
-  checked: boolean;
-  authenticated: boolean;
-  username?: string;
-}
+const AdminLoginPage = lazy(() =>
+  import('./pages/admin/AdminLoginPage').then((mod) => ({ default: mod.AdminLoginPage }))
+);
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<RoutePage>(() =>
@@ -77,27 +120,39 @@ export default function App() {
   const [isTransitioning, setIsTransitioning] = useState(false);
 
   const [services, setServices] = useState<ServiceItem[]>(INITIAL_SERVICES);
-  const [concerts, setConcerts] = useState<ConcertEvent[]>(INITIAL_CONCERTS);
-  const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
-  const [tickets, setTickets] = useState<TicketOrder[]>(INITIAL_TICKETS);
+  const [destinations, setDestinations] = useState<TravelDestination[]>(INITIAL_TRAVEL_DESTINATIONS);
+  const [cities, setCities] = useState<CityRecord[]>(INITIAL_CITIES);
+  const [customizations, setCustomizations] = useState<TravelCustomizationRequest[]>([]);
+  const [serviceCustomizations, setServiceCustomizations] = useState<ServiceCustomizationRequest[]>([]);
+  const [concerts, setConcerts] = useState<ConcertEvent[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [tickets, setTickets] = useState<TicketOrder[]>([]);
+  const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
   const [scanLogs, setScanLogs] = useState<ScanLogEntry[]>([]);
-  const [userName, setUserName] = useState<string | null>(null);
+  const [storeStats, setStoreStats] = useState({ activeBookingsCount: 0, bookedSeatsCount: 0 });
+
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [pendingAuthAction, setPendingAuthAction] = useState<{
+    contextLabel: string;
+    onAuthenticated: (user: UserAccount) => void | Promise<void>;
+  } | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const [adminAuth, setAdminAuth] = useState<AdminAuthState>({
-    checked: false,
-    authenticated: false,
-  });
-  const [adminLoginError, setAdminLoginError] = useState('');
+  const [adminAuthChecked, setAdminAuthChecked] = useState(false);
+  const [adminAuthenticated, setAdminAuthenticated] = useState(false);
+  const [adminUsername, setAdminUsername] = useState<string>('admin');
   const [adminDashboardLoaded, setAdminDashboardLoaded] = useState(false);
+
+  const userName = currentUser?.name ?? null;
 
   const [selectedServiceId, setSelectedServiceId] = useState<ServiceId>('wedding');
   const [bookingInit, setBookingInit] = useState<{ serviceId: ServiceId; planId?: string }>({
     serviceId: 'wedding',
     planId: 'wed-premium',
   });
-  const [selectedConcertId, setSelectedConcertId] = useState<string>(INITIAL_CONCERTS[0].id);
+  const [selectedConcertId, setSelectedConcertId] = useState<string>('');
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
+  const [officeSettings, setOfficeSettings] = useState<OfficeSettings>(DEFAULT_OFFICE_SETTINGS);
 
   const addToast = useCallback(
     (type: ToastMessage['type'], title: string, description?: string) => {
@@ -130,95 +185,143 @@ export default function App() {
     try {
       const data = await fetchAdminDashboard();
       setServices(data.services);
+      setDestinations(data.destinations ?? []);
+      if (Array.isArray(data.cities)) {
+        setCities(data.cities);
+      }
+      setCustomizations(data.customizations ?? []);
+      setServiceCustomizations(data.serviceCustomizations ?? []);
       setConcerts(data.concerts);
       setBookings(data.bookings);
       setTickets(data.tickets);
+      setInquiries(data.inquiries ?? []);
       setScanLogs(data.scanLogs);
+      if (data.officeSettings) {
+        setOfficeSettings(data.officeSettings);
+      }
+      setAdminAuthenticated(true);
       setAdminDashboardLoaded(true);
       return true;
     } catch (err) {
-      setAdminDashboardLoaded(false);
       if (err instanceof AdminUnauthorizedError) {
-        setAdminAuth({ checked: true, authenticated: false });
-        setScanLogs([]);
-        setAdminLoginError('Please log in to access the admin dashboard.');
-        setCurrentPage('admin-login');
-        syncHistoryUrl('admin-login', true);
-      } else {
-        addToast('error', 'Failed to Load Dashboard', 'Unable to connect to the backend server.');
+        setAdminAuthenticated(false);
+        setAdminDashboardLoaded(false);
+        return false;
       }
-      return false;
+      setAdminDashboardLoaded(true);
+      return true;
     }
-  }, [addToast, syncHistoryUrl]);
+  }, []);
 
   const verifyAdminRouteAccess = useCallback(
     async (targetPage: RoutePage) => {
       if (targetPage !== 'admin' && targetPage !== 'admin-login') {
         return;
       }
-
       try {
         const session = await fetchAdminSession();
+        setAdminAuthChecked(true);
         if (session.authenticated) {
-          setAdminAuth({
-            checked: true,
-            authenticated: true,
-            username: session.username,
-          });
-          setAdminLoginError('');
+          setAdminAuthenticated(true);
+          setAdminUsername(session.username || 'admin');
           if (targetPage === 'admin-login') {
             setCurrentPage('admin');
             syncHistoryUrl('admin', true);
           }
           await loadProtectedAdminDashboard();
         } else {
-          setAdminAuth({ checked: true, authenticated: false });
+          setAdminAuthenticated(false);
           setAdminDashboardLoaded(false);
-          setScanLogs([]);
           if (targetPage === 'admin') {
             setCurrentPage('admin-login');
             syncHistoryUrl('admin-login', true);
           }
         }
       } catch {
-        setAdminAuth({ checked: true, authenticated: false });
-        setAdminDashboardLoaded(false);
-        if (targetPage === 'admin') {
-          setCurrentPage('admin-login');
-          syncHistoryUrl('admin-login', true);
-        }
+        setAdminAuthChecked(true);
+        setAdminAuthenticated(false);
       }
     },
     [loadProtectedAdminDashboard, syncHistoryUrl]
   );
 
-  // Sync storefront state from backend on initial mount
-  useEffect(() => {
-    let cancelled = false;
-    fetchStorefront()
-      .then((data) => {
-        if (cancelled) return;
-        setServices(data.services);
-        setConcerts(data.concerts);
-        setBookings(data.bookings);
-        setTickets(data.tickets);
-      })
-      .catch(() => {
-        // Fallback smoothly to initial state if offline
-      });
-    return () => {
-      cancelled = true;
-    };
+  const loadCustomerOrdersForSession = useCallback(async () => {
+    try {
+      const orders = await fetchCustomerOrders();
+      setBookings(orders.bookings ?? []);
+      setTickets(orders.tickets ?? []);
+      setCustomizations(orders.customizations ?? []);
+      setServiceCustomizations(orders.serviceCustomizations ?? []);
+    } catch {
+      // Keep current list on transient offline error
+    }
   }, []);
 
-  // Verify admin session whenever visiting /admin or /admin/login
-  useEffect(() => {
-    if (currentPage === 'admin' && !(adminAuth.checked && adminAuth.authenticated && adminDashboardLoaded)) {
-      void verifyAdminRouteAccess('admin');
-    } else if (currentPage === 'admin-login' && !adminAuth.checked) {
-      void verifyAdminRouteAccess('admin-login');
+  const refreshStorefront = useCallback(async () => {
+    try {
+      const [data, customerSession] = await Promise.all([
+        fetchStorefront(),
+        fetchCustomerSession().catch(() => ({ authenticated: false, user: null })),
+      ]);
+
+      if (Array.isArray(data.services) && Array.isArray(data.concerts)) {
+        setServices(data.services);
+        if (Array.isArray(data.destinations)) {
+          setDestinations(data.destinations);
+        }
+        if (Array.isArray(data.cities)) {
+          setCities(data.cities);
+        }
+        setConcerts(data.concerts);
+        if (data.officeSettings) {
+          setOfficeSettings(data.officeSettings);
+        }
+        if (data.stats) {
+          setStoreStats(data.stats);
+        } else {
+          setStoreStats({
+            activeBookingsCount: (data.bookings ?? []).filter((b) => b.status !== 'cancelled').length,
+            bookedSeatsCount: (data.tickets ?? []).reduce((sum, t) => sum + t.seatIds.length, 0),
+          });
+        }
+      }
+
+      if (customerSession.authenticated && customerSession.user) {
+        setCurrentUser(customerSession.user);
+        await loadCustomerOrdersForSession();
+      } else {
+        setCurrentUser(null);
+        // Never leak other users' orders into public state
+        setBookings([]);
+        setTickets([]);
+      }
+    } catch {
+      // Fallback smoothly if offline or static hosting
     }
-  }, [adminAuth.authenticated, adminAuth.checked, adminDashboardLoaded, currentPage, verifyAdminRouteAccess]);
+  }, [loadCustomerOrdersForSession]);
+
+  // Sync storefront state from backend on mount and whenever returning to a public tab
+  useEffect(() => {
+    void refreshStorefront();
+    const handleSyncOnFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshStorefront();
+      }
+    };
+    window.addEventListener('focus', handleSyncOnFocus);
+    document.addEventListener('visibilitychange', handleSyncOnFocus);
+    return () => {
+      window.removeEventListener('focus', handleSyncOnFocus);
+      document.removeEventListener('visibilitychange', handleSyncOnFocus);
+    };
+  }, [refreshStorefront]);
+
+  // Load Admin dashboard data whenever visiting /admin
+  useEffect(() => {
+    if ((currentPage === 'admin' || currentPage === 'admin-login') && !adminDashboardLoaded) {
+      void verifyAdminRouteAccess(currentPage);
+    }
+  }, [adminDashboardLoaded, currentPage, verifyAdminRouteAccess]);
 
   // Listen to browser Back/Forward & bfcache restore so logout cannot be bypassed via history
   useEffect(() => {
@@ -247,10 +350,15 @@ export default function App() {
   const navigateTo = useCallback(
     (page: RoutePage, withSkeleton = false) => {
       const resolvedPage =
-        page === 'admin' && !adminAuth.authenticated ? 'admin-login' : page;
+        page === 'admin' && !adminAuthenticated ? ('admin-login' as RoutePage) : page;
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
       syncHistoryUrl(resolvedPage, false);
+      if (resolvedPage !== 'admin' && resolvedPage !== 'admin-login') {
+        void refreshStorefront();
+      } else {
+        void verifyAdminRouteAccess(resolvedPage);
+      }
 
       if (withSkeleton) {
         setIsTransitioning(true);
@@ -260,7 +368,7 @@ export default function App() {
         setCurrentPage(resolvedPage);
       }
     },
-    [adminAuth.authenticated, syncHistoryUrl]
+    [adminAuthenticated, refreshStorefront, syncHistoryUrl, verifyAdminRouteAccess]
   );
 
   useEffect(() => {
@@ -270,13 +378,11 @@ export default function App() {
   const handleAdminApiError = useCallback(
     (err: unknown, fallbackTitle: string) => {
       if (err instanceof AdminUnauthorizedError) {
-        setAdminAuth({ checked: true, authenticated: false });
+        setAdminAuthenticated(false);
         setAdminDashboardLoaded(false);
-        setScanLogs([]);
-        setAdminLoginError('Your session expired. Please log in again.');
         setCurrentPage('admin-login');
         syncHistoryUrl('admin-login', true);
-        addToast('warning', 'Session Expired', 'Please sign in again to continue.');
+        addToast('warning', 'Session Expired', 'Please sign in again to continue managing Admin Console.');
         return;
       }
       const message = err instanceof Error ? err.message : 'Please try again.';
@@ -285,14 +391,66 @@ export default function App() {
     [addToast, syncHistoryUrl]
   );
 
+  const requireCustomerAuth = useCallback(
+    (contextLabel: string, onAuthenticated: (user: UserAccount) => void | Promise<void>) => {
+      if (currentUser) {
+        void onAuthenticated(currentUser);
+        return;
+      }
+      setPendingAuthAction({ contextLabel, onAuthenticated });
+    },
+    [currentUser]
+  );
+
+  const handleCustomerAuthenticated = useCallback(
+    async (user: UserAccount) => {
+      setCurrentUser(user);
+      await loadCustomerOrdersForSession();
+      const pending = pendingAuthAction;
+      setPendingAuthAction(null);
+      addToast('success', `Signed in as ${user.name}`, 'Your bookings and passes are linked to your account.');
+      if (pending) {
+        await pending.onAuthenticated(user);
+      }
+    },
+    [addToast, loadCustomerOrdersForSession, pendingAuthAction]
+  );
+
+  const handleCustomerLogout = useCallback(async () => {
+    await logoutCustomer().catch(() => {});
+    setCurrentUser(null);
+    setBookings([]);
+    setTickets([]);
+    setCustomizations([]);
+    setServiceCustomizations([]);
+    addToast('info', 'Signed Out', 'You have securely signed out of MM EventNest.');
+  }, [addToast]);
+
+  const handleAdminLogout = useCallback(async () => {
+    await logoutAdmin().catch(() => {});
+    setAdminAuthenticated(false);
+    setAdminDashboardLoaded(false);
+    setCurrentPage('admin-login');
+    syncHistoryUrl('admin-login', true);
+    addToast('info', 'Admin Signed Out', 'Protected console locked.');
+  }, [addToast, syncHistoryUrl]);
+
   const handleSelectService = (serviceId: ServiceId) => {
     setSelectedServiceId(serviceId);
     navigateTo('service-detail', true);
   };
 
   const handleStartBooking = (serviceId: ServiceId, planId?: string) => {
-    setBookingInit({ serviceId, planId });
-    navigateTo('book');
+    const proceed = () => {
+      setBookingInit({ serviceId, planId });
+      navigateTo('book');
+    };
+    if (!currentUser) {
+      const svcTitle = services.find((s) => s.id === serviceId)?.shortTitle || 'Event Booking';
+      requireCustomerAuth(`Sign in to reserve ${svcTitle}`, proceed);
+      return;
+    }
+    proceed();
   };
 
   const handleCompleteBooking = async (newBooking: Booking) => {
@@ -320,6 +478,13 @@ export default function App() {
       setBookings((prev) => prev.map((b) => (b.id === bookingId ? booking : b)));
       addToast('warning', 'Booking Cancelled', `Reservation ${bookingId} marked as cancelled.`);
     } catch (err) {
+      if (err instanceof BackendUnavailableError) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === bookingId ? { ...b, status: 'cancelled' } : b))
+        );
+        addToast('warning', 'Booking Cancelled', `Reservation ${bookingId} marked as cancelled.`);
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Could not cancel booking.';
       addToast('error', 'Cancellation Failed', message);
     }
@@ -339,10 +504,28 @@ export default function App() {
     }
   };
 
+  const handleDeleteBooking = async (bookingId: string) => {
+    try {
+      await deleteAdminBooking(bookingId);
+      setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+      addToast('info', 'Booking Deleted', `Reservation ${bookingId} removed.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Booking');
+    }
+  };
+
   const handleSelectConcert = (concertId: string) => {
-    setSelectedConcertId(concertId);
-    setSelectedSeatIds([]);
-    navigateTo('concert-seats', true);
+    const proceed = () => {
+      setSelectedConcertId(concertId);
+      setSelectedSeatIds([]);
+      navigateTo('concert-seats', true);
+    };
+    if (!currentUser) {
+      const concertTitle = concerts.find((c) => c.id === concertId)?.title || 'Live Concert';
+      requireCustomerAuth(`Book Tickets for ${concertTitle}`, proceed);
+      return;
+    }
+    proceed();
   };
 
   const handleToggleSeat = (seatId: string) => {
@@ -359,20 +542,82 @@ export default function App() {
   };
 
   const handleCompleteTicketPurchase = async (order: TicketOrder) => {
-    try {
-      const res = await purchaseConcertTickets(order);
-      setTickets((prev) => [res.order, ...prev]);
-      setConcerts((prev) => prev.map((c) => (c.id === res.concert.id ? res.concert : c)));
-      setSelectedSeatIds([]);
-      addToast(
-        'success',
-        'Concert Tickets Issued',
-        `Pass ${res.order.ticketCode} for seats ${res.order.seatIds.join(', ')} is ready.`
+    const submitPurchase = async (ownerUser?: UserAccount) => {
+      const enrichedOrder: TicketOrder = ownerUser
+        ? {
+            ...order,
+            userId: ownerUser.id,
+            holderName: order.holderName || ownerUser.name,
+            holderEmail: order.holderEmail || ownerUser.email,
+          }
+        : order;
+      try {
+        const res = await purchaseConcertTickets(enrichedOrder);
+        setTickets((prev) => [res.order, ...prev]);
+        setConcerts((prev) => prev.map((c) => (c.id === res.concert.id ? res.concert : c)));
+        setSelectedSeatIds([]);
+        addToast(
+          'success',
+          'Concert Tickets Issued',
+          `Pass ${res.order.ticketCode} for seats ${res.order.seatIds.join(', ')} is ready.`
+        );
+        navigateTo('my-tickets');
+      } catch (err) {
+        if (err instanceof BackendUnavailableError) {
+          setTickets((prev) => [enrichedOrder, ...prev]);
+          setConcerts((prev) =>
+            prev.map((c) => {
+              if (c.id !== enrichedOrder.concertId) return c;
+              const bookedNow = new Set(enrichedOrder.seatIds);
+              return {
+                ...c,
+                seats: c.seats.map((s) =>
+                  bookedNow.has(s.id) ? { ...s, status: 'booked' as const } : s
+                ),
+              };
+            })
+          );
+          setSelectedSeatIds([]);
+          addToast(
+            'success',
+            'Concert Tickets Issued',
+            `Pass ${enrichedOrder.ticketCode} for seats ${enrichedOrder.seatIds.join(', ')} is ready.`
+          );
+          navigateTo('my-tickets');
+          return;
+        }
+        const message = err instanceof Error ? err.message : 'Unable to complete purchase.';
+        addToast('error', 'Ticket Purchase Failed', message);
+      }
+    };
+
+    if (!currentUser) {
+      requireCustomerAuth(`Confirm seats (${order.seatIds.join(', ')}) for ${order.concertTitle}`, (authedUser) =>
+        submitPurchase(authedUser)
       );
-      navigateTo('my-tickets');
+      return;
+    }
+
+    await submitPurchase(currentUser);
+  };
+
+  const handleAddServicePlan = async (
+    serviceId: ServiceId,
+    plan: {
+      name: string;
+      subtitle?: string;
+      price: number;
+      description: string;
+      features?: string[];
+      isPopular?: boolean;
+    }
+  ) => {
+    try {
+      const { service } = await createAdminServicePlan(serviceId, plan);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('success', 'Service Plan Added', `${plan.name} plan is now live.`);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to complete purchase.';
-      addToast('error', 'Ticket Purchase Failed', message);
+      handleAdminApiError(err, 'Unable to Add Service Plan');
     }
   };
 
@@ -383,6 +628,124 @@ export default function App() {
       addToast('success', 'Service Plan Updated', `${updatedPlan.name} plan changes are live.`);
     } catch (err) {
       handleAdminApiError(err, 'Unable to Update Service Plan');
+    }
+  };
+
+  const handleDeleteServicePlan = async (serviceId: ServiceId, planId: string) => {
+    try {
+      const { service } = await deleteAdminServicePlan(serviceId, planId);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('info', 'Service Plan Deleted', 'Plan removed from storefront.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Service Plan');
+    }
+  };
+
+  const handleAddServiceAddon = async (
+    serviceId: ServiceId,
+    addon: {
+      name: string;
+      description?: string;
+      price?: number | null;
+      unitLabel?: string;
+      requiresQuote?: boolean;
+      available?: boolean;
+    }
+  ) => {
+    try {
+      const { service } = await createAdminServiceAddon(serviceId, addon);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('success', 'Additional Service Added', `${addon.name} synced to storefront.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add Additional Service');
+    }
+  };
+
+  const handleUpdateServiceAddon = async (
+    serviceId: ServiceId,
+    addonId: string,
+    updates: {
+      name?: string;
+      description?: string;
+      price?: number | null;
+      unitLabel?: string;
+      requiresQuote?: boolean;
+      available?: boolean;
+    }
+  ) => {
+    try {
+      const { service } = await updateAdminServiceAddon(serviceId, addonId, updates);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('success', 'Additional Service Updated', 'Changes synced to database and storefront.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Additional Service');
+    }
+  };
+
+  const handleDeleteServiceAddon = async (serviceId: ServiceId, addonId: string) => {
+    try {
+      const { service } = await deleteAdminServiceAddon(serviceId, addonId);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('info', 'Additional Service Removed', 'Item deleted from database.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Additional Service');
+    }
+  };
+
+  const handleUpdateServiceAvailability = async (
+    serviceId: ServiceId,
+    updates: { availabilityStatus?: string; availabilityNote?: string; disclaimer?: string }
+  ) => {
+    try {
+      const { service } = await updateAdminServiceAvailability(serviceId, updates);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('success', 'Availability Saved', `${service.shortTitle} status updated.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Availability');
+    }
+  };
+
+  const handleSubmitServiceCustomization = async (input: {
+    serviceId: ServiceId;
+    planId: string;
+    eventDate: string;
+    location: string;
+    expectedGuests: number;
+    eventType?: string;
+    coverageDuration?: string;
+    requestedArtistOrDirector?: string;
+    selectedAddonIds?: string[];
+    customNotes?: string;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+  }): Promise<ServiceCustomizationRequest> => {
+    const { request } = await createServiceCustomization(input);
+    setServiceCustomizations((prev) => [request, ...prev]);
+    addToast(
+      'success',
+      request.requiresAdminApproval ? 'Quotation Request Submitted' : 'Custom Request Submitted',
+      `${request.id} — ${request.serviceTitle} (${request.planName})`
+    );
+    return request;
+  };
+
+  const handleReviewServiceCustomization = async (
+    id: string,
+    status: 'approved' | 'rejected',
+    quotedPrice?: number,
+    adminNote?: string
+  ) => {
+    try {
+      const { request } = await reviewAdminServiceCustomization(id, status, quotedPrice, adminNote);
+      setServiceCustomizations((prev) => prev.map((r) => (r.id === id ? request : r)));
+      addToast(
+        status === 'approved' ? 'success' : 'warning',
+        status === 'approved' ? 'Quotation Approved' : 'Quotation Rejected',
+        `Request ${id} updated in database.`
+      );
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Quotation');
     }
   };
 
@@ -399,14 +762,54 @@ export default function App() {
     }
   };
 
+  const handleUpdateConcert = async (
+    concertId: string,
+    updates: {
+      title: string;
+      artist: string;
+      date: string;
+      time?: string;
+      city: string;
+      venue: string;
+      genre?: string;
+      description?: string;
+      image?: string;
+      isFeatured?: boolean;
+    }
+  ) => {
+    try {
+      const { concert } = await updateAdminConcert(concertId, updates);
+      setConcerts((prev) => prev.map((c) => (c.id === concertId ? concert : c)));
+      addToast('success', 'Concert Updated', `${concert.title} changes are live.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Concert');
+    }
+  };
+
+  const handleDeleteConcert = async (concertId: string) => {
+    try {
+      await deleteAdminConcert(concertId);
+      setConcerts((prev) => prev.filter((c) => c.id !== concertId));
+      addToast('info', 'Concert Deleted', 'Concert removed from storefront.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Concert');
+    }
+  };
+
   const handleAddConcert = async (concert: ConcertEvent) => {
     try {
       const { concert: created } = await createAdminConcert({
         title: concert.title,
         artist: concert.artist,
         date: concert.date,
+        time: concert.time,
         city: concert.city,
         venue: concert.venue,
+        genre: concert.genre,
+        description: concert.description,
+        image: concert.image,
+        isFeatured: concert.isFeatured,
+        tierPrices: concert.tierPrices,
       });
       setConcerts((prev) => [created, ...prev]);
       addToast('success', 'Concert Published', `${created.title} is now open for seat booking.`);
@@ -415,83 +818,404 @@ export default function App() {
     }
   };
 
+  // --- Service Multi-Image, Details, and City/Venue Admin Handlers ---
+  const handleUploadServiceImage = async (dataUrl: string): Promise<string> => {
+    const { imageUrl } = await uploadAdminMediaImage(dataUrl);
+    return imageUrl;
+  };
+
+  const handleUpdateServiceDetails = async (
+    serviceId: ServiceId,
+    updates: { title?: string; tagline?: string; description?: string; image?: string }
+  ) => {
+    try {
+      const { service } = await updateAdminServiceDetails(serviceId, updates);
+      setServices((prev) => prev.map((s) => (s.id === serviceId ? service : s)));
+      addToast('success', 'Service Updated', `${service.shortTitle} information saved.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Service Details');
+    }
+  };
+
+  const handleAddServiceImage = async (
+    serviceId: ServiceId,
+    imageUrl: string,
+    makeCover = false
+  ) => {
+    try {
+      const { service } = await addAdminServiceImage(serviceId, imageUrl, makeCover);
+      setServices((prev) => prev.map((s) => (s.id === serviceId ? service : s)));
+      addToast('success', 'Service Image Added', `${service.shortTitle} gallery updated.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add Image');
+    }
+  };
+
+  const handleReplaceServiceImage = async (
+    serviceId: ServiceId,
+    payload: { oldUrl?: string; newUrl?: string; setAsCover?: boolean }
+  ) => {
+    try {
+      const { service } = await replaceAdminServiceImage(serviceId, payload);
+      setServices((prev) => prev.map((s) => (s.id === serviceId ? service : s)));
+      addToast('success', 'Service Image Updated', `${service.shortTitle} cover/photo updated.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Image');
+    }
+  };
+
+  const handleDeleteServiceImage = async (serviceId: ServiceId, imageUrl: string) => {
+    try {
+      const { service } = await deleteAdminServiceImage(serviceId, imageUrl);
+      setServices((prev) => prev.map((s) => (s.id === serviceId ? service : s)));
+      addToast('info', 'Image Removed', `${service.shortTitle} gallery photo deleted.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Remove Image');
+    }
+  };
+
+  const handleAddCity = async (input: { name: string; state?: string }) => {
+    try {
+      const { city } = await createAdminCity(input);
+      setCities((prev) => [...prev, city]);
+      addToast('success', 'City Added', `${city.name} added to booking selector.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add City');
+    }
+  };
+
+  const handleUpdateCity = async (cityId: string, updates: { name?: string; state?: string }) => {
+    try {
+      const { city } = await updateAdminCity(cityId, updates);
+      setCities((prev) => prev.map((c) => (c.id === cityId ? city : c)));
+      addToast('success', 'City Updated', `${city.name} updated.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update City');
+    }
+  };
+
+  const handleDeleteCity = async (cityId: string) => {
+    try {
+      await deleteAdminCity(cityId);
+      setCities((prev) => prev.filter((c) => c.id !== cityId));
+      addToast('info', 'City Deleted', 'City and its venue list removed.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete City');
+    }
+  };
+
+  const handleAddCityVenue = async (
+    cityId: string,
+    input: { name: string; type?: string; address?: string }
+  ) => {
+    try {
+      const { city } = await createAdminCityVenue(cityId, input);
+      setCities((prev) => prev.map((c) => (c.id === cityId ? city : c)));
+      addToast('success', 'Venue Added', `${input.name} added to ${city.name}.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add Venue');
+    }
+  };
+
+  const handleUpdateCityVenue = async (
+    cityId: string,
+    venueId: string,
+    updates: { name?: string; type?: string; address?: string }
+  ) => {
+    try {
+      const { city } = await updateAdminCityVenue(cityId, venueId, updates);
+      setCities((prev) => prev.map((c) => (c.id === cityId ? city : c)));
+      addToast('success', 'Venue Updated', `Venue updated in ${city.name}.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Venue');
+    }
+  };
+
+  const handleDeleteCityVenue = async (cityId: string, venueId: string) => {
+    try {
+      const { city } = await deleteAdminCityVenue(cityId, venueId);
+      setCities((prev) => prev.map((c) => (c.id === cityId ? city : c)));
+      addToast('info', 'Venue Deleted', `Venue removed from ${city.name}.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Venue');
+    }
+  };
+
+  const handleSendContactInquiry = async (payload: ContactInquiryPayload) => {
+    try {
+      const { inquiry } = await createContactInquiry(payload);
+      setInquiries((prev) => [inquiry, ...prev]);
+    } catch {
+      // Static fallback still confirms receipt to user
+    }
+    addToast(
+      'success',
+      'Concierge Inquiry Received',
+      `Thank you ${payload.name} — our ${payload.topic} director will contact you shortly.`
+    );
+  };
+
+  const handleUpdateInquiryStatus = async (id: string, status: 'new' | 'resolved') => {
+    try {
+      const { inquiry } = await updateAdminInquiryStatus(id, status);
+      setInquiries((prev) => prev.map((i) => (i.id === id ? inquiry : i)));
+      addToast('success', 'Inquiry Updated', `Marked as ${status}.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Inquiry');
+    }
+  };
+
+  const handleDeleteInquiry = async (id: string) => {
+    try {
+      await deleteAdminInquiry(id);
+      setInquiries((prev) => prev.filter((i) => i.id !== id));
+      addToast('info', 'Inquiry Deleted', `Inquiry ${id} removed.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Inquiry');
+    }
+  };
+
+  // --- Travel Destinations, Packages & Customizations Handlers ---
+  const handleSubmitTravelCustomization = async (input: {
+    destinationId: string;
+    packageId: string;
+    travellers: number;
+    accommodation: TravelAccommodationTier;
+    transportation: TravelTransportPreference;
+    additionalSightseeing: string;
+    preferredDate: string;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    notes?: string;
+  }): Promise<TravelCustomizationRequest> => {
+    const { request } = await createTravelCustomization(input);
+    setCustomizations((prev) => [request, ...prev]);
+    addToast(
+      'success',
+      request.requiresAdminApproval ? 'Quotation Request Submitted' : 'Custom Package Submitted',
+      `${request.id} — ${request.destinationName} (${request.packageName})`
+    );
+    return request;
+  };
+
+  const handleUploadTravelImage = async (dataUrl: string): Promise<string> => {
+    try {
+      const { imageUrl } = await uploadTravelDestinationImage(dataUrl);
+      addToast('success', 'Image Uploaded', 'Destination image uploaded successfully.');
+      return imageUrl;
+    } catch (err) {
+      handleAdminApiError(err, 'Image Upload Failed');
+      throw err;
+    }
+  };
+
+  const handleAddDestination = async (input: {
+    name: string;
+    duration: string;
+    region?: string;
+    tagline?: string;
+    description?: string;
+    image?: string;
+  }) => {
+    try {
+      const { destination } = await createAdminDestination(input);
+      setDestinations((prev) => [...prev, destination]);
+      addToast('success', 'Destination Added', `${destination.name} is now live.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add Destination');
+    }
+  };
+
+  const handleUpdateDestination = async (
+    id: string,
+    updates: {
+      name?: string;
+      duration?: string;
+      region?: string;
+      tagline?: string;
+      description?: string;
+      image?: string;
+    }
+  ) => {
+    try {
+      const { destination } = await updateAdminDestination(id, updates);
+      setDestinations((prev) => prev.map((d) => (d.id === id ? destination : d)));
+      addToast('success', 'Destination Updated', `${destination.name} changes are live.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Destination');
+    }
+  };
+
+  const handleDeleteDestination = async (id: string) => {
+    try {
+      await deleteAdminDestination(id);
+      setDestinations((prev) => prev.filter((d) => d.id !== id));
+      addToast('info', 'Destination Removed', 'Destination deleted from storefront.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Destination');
+    }
+  };
+
+  const handleAddDestinationPackage = async (
+    destId: string,
+    pkg: {
+      name: string;
+      subtitle?: string;
+      price: number;
+      duration?: string;
+      description: string;
+      features?: string[];
+      isPopular?: boolean;
+    }
+  ) => {
+    try {
+      const { destination } = await createAdminDestinationPackage(destId, pkg);
+      setDestinations((prev) => prev.map((d) => (d.id === destId ? destination : d)));
+      addToast('success', 'Package Added', `${pkg.name} package added to ${destination.name}.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add Package');
+    }
+  };
+
+  const handleUpdateDestinationPackage = async (
+    destId: string,
+    pkgId: string,
+    updates: {
+      name?: string;
+      subtitle?: string;
+      price?: number;
+      duration?: string;
+      description?: string;
+      features?: string[];
+      isPopular?: boolean;
+    }
+  ) => {
+    try {
+      const { destination } = await updateAdminDestinationPackage(destId, pkgId, updates);
+      setDestinations((prev) => prev.map((d) => (d.id === destId ? destination : d)));
+      addToast('success', 'Package Updated', `${destination.name} package pricing updated.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Package');
+    }
+  };
+
+  const handleDeleteDestinationPackage = async (destId: string, pkgId: string) => {
+    try {
+      const { destination } = await deleteAdminDestinationPackage(destId, pkgId);
+      setDestinations((prev) => prev.map((d) => (d.id === destId ? destination : d)));
+      addToast('info', 'Package Deleted', `Package removed from ${destination.name}.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Package');
+    }
+  };
+
+  const handleReviewCustomization = async (
+    id: string,
+    status: 'approved' | 'rejected',
+    quotedPrice?: number,
+    adminNote?: string
+  ) => {
+    try {
+      const { request } = await reviewAdminTravelCustomization(id, status, quotedPrice, adminNote);
+      setCustomizations((prev) => prev.map((c) => (c.id === id ? request : c)));
+      addToast(
+        status === 'approved' ? 'success' : 'warning',
+        status === 'approved' ? 'Quotation Approved' : 'Quotation Rejected',
+        `Request ${id} marked as ${status}.`
+      );
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Quotation');
+    }
+  };
+
+  const handleSaveOffice = async (updates: Partial<OfficeSettings>) => {
+    try {
+      const { officeSettings: saved } = await updateAdminOfficeSettings(updates);
+      setOfficeSettings(saved);
+      addToast(
+        'success',
+        'Office Location Saved',
+        `Updated public studio location to ${saved.address}.`
+      );
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Save Office Location');
+      throw err;
+    }
+  };
+
   const handleVerifyTicket = async (rawCode: string): Promise<ScanVerificationResult> => {
     try {
       const data = await verifyAdminTicket(rawCode);
       setTickets(data.tickets);
+      if (Array.isArray(data.bookings)) {
+        setBookings(data.bookings);
+      }
       setScanLogs(data.scanLogs);
 
       if (data.result.status === 'allowed' && data.result.ticket) {
         addToast('success', 'Entry Allowed', `${data.result.ticket.holderName} checked in.`);
+      } else if (data.result.status === 'allowed' && data.result.booking) {
+        addToast(
+          'success',
+          'Booking Pass Verified',
+          `${data.result.booking.customerName} (${data.result.booking.serviceTitle}) checked in.`
+        );
       } else if (data.result.status === 'already_used') {
-        addToast('error', 'Already Used', `Ticket ${rawCode.toUpperCase()} was scanned previously.`);
+        addToast('error', 'Already Used', `Pass ${rawCode.toUpperCase()} was checked in previously.`);
       } else {
-        addToast('warning', 'Invalid Ticket', 'No matching concert pass found.');
+        addToast('warning', 'Invalid Pass', 'No matching concert ticket or event booking found.');
       }
       return data.result;
     } catch (err) {
-      handleAdminApiError(err, 'Ticket Verification Failed');
+      handleAdminApiError(err, 'Pass Verification Failed');
       return {
         status: 'not_found',
-        message: 'Unable to verify ticket with backend server.',
+        message: 'Unable to verify pass with backend server.',
       };
     }
-  };
-
-  const handleAdminLoginSuccess = async (username: string) => {
-    setAdminAuth({ checked: true, authenticated: true, username });
-    setAdminLoginError('');
-    const loaded = await loadProtectedAdminDashboard();
-    if (loaded) {
-      syncHistoryUrl('admin', true);
-      setCurrentPage('admin');
-      addToast('success', 'Admin Session Verified', `Signed in as ${username}.`);
-    }
-  };
-
-  const handleAdminLogout = async () => {
-    await logoutAdmin().catch(() => {});
-    setAdminAuth({ checked: true, authenticated: false });
-    setAdminDashboardLoaded(false);
-    setScanLogs([]);
-    setAdminLoginError('');
-    syncHistoryUrl('admin-login', true);
-    setCurrentPage('admin-login');
-    addToast('info', 'Logged Out', 'Your admin session has been securely closed.');
   };
 
   const activeService = services.find((s) => s.id === selectedServiceId) || services[0];
   const activeConcert = concerts.find((c) => c.id === selectedConcertId) || concerts[0];
 
-  if (currentPage === 'admin-login') {
-    return (
-      <>
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-        <AdminLoginPage
-          onSubmitCredentials={loginAdmin}
-          onLoginSuccess={handleAdminLoginSuccess}
-          onBackToSite={() => navigateTo('home')}
-          initialError={adminLoginError}
-        />
-      </>
-    );
-  }
-
-  if (currentPage === 'admin') {
-    if (!adminAuth.checked || !adminAuth.authenticated || !adminDashboardLoaded) {
+  if (currentPage === 'admin' || currentPage === 'admin-login') {
+    if (!adminAuthChecked) {
       return (
         <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center p-6">
-          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-          <div className="bg-white rounded-3xl p-8 luxury-shadow border border-[#1E1B4B]/10 text-center space-y-3 max-w-sm w-full">
-            <div className="w-10 h-10 rounded-full border-2 border-[#1E1B4B]/20 border-t-[#F5B841] animate-spin mx-auto" />
-            <p className="font-serif text-lg font-semibold text-[#1E1B4B]">
-              Verifying Admin Session
-            </p>
-            <p className="text-xs text-[#64748B]">
-              Confirming backend authorization before opening the dashboard...
-            </p>
-          </div>
+          <p className="text-sm font-medium text-[#1E1B4B]">Verifying Admin Security Session…</p>
         </div>
+      );
+    }
+
+    if (!adminAuthenticated || currentPage === 'admin-login') {
+      return (
+        <>
+          <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+          <Suspense
+            fallback={
+              <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center p-6">
+                <p className="text-sm font-medium text-[#1E1B4B]">Loading Admin Login…</p>
+              </div>
+            }
+          >
+            <AdminLoginPage
+              onSubmitCredentials={async (username, password) => {
+                const res = await loginAdmin(username, password);
+                return { username: res.username };
+              }}
+              onLoginSuccess={async (username) => {
+                setAdminAuthenticated(true);
+                setAdminUsername(username || 'admin');
+                setCurrentPage('admin');
+                syncHistoryUrl('admin', true);
+                await loadProtectedAdminDashboard();
+                addToast('success', 'Admin Signed In', `Welcome back, ${username || 'admin'}.`);
+              }}
+              onBackToSite={() => navigateTo('home')}
+            />
+          </Suspense>
+        </>
       );
     }
 
@@ -508,15 +1232,53 @@ export default function App() {
           <AdminPortal
             bookings={bookings}
             services={services}
+            destinations={destinations}
+            cities={cities}
+            customizations={customizations}
+            serviceCustomizations={serviceCustomizations}
             concerts={concerts}
             tickets={tickets}
+            inquiries={inquiries}
             scanLogs={scanLogs}
-            adminUsername={adminAuth.username}
+            officeSettings={officeSettings}
+            adminUsername={adminUsername}
+            onSaveOffice={handleSaveOffice}
             onUpdateBookingStatus={handleUpdateBookingStatus}
+            onDeleteBooking={handleDeleteBooking}
+            onAddServicePlan={handleAddServicePlan}
             onUpdateServicePlan={handleUpdateServicePlan}
+            onDeleteServicePlan={handleDeleteServicePlan}
+            onAddServiceAddon={handleAddServiceAddon}
+            onUpdateServiceAddon={handleUpdateServiceAddon}
+            onDeleteServiceAddon={handleDeleteServiceAddon}
+            onUpdateServiceAvailability={handleUpdateServiceAvailability}
+            onReviewServiceCustomization={handleReviewServiceCustomization}
+            onUploadServiceImage={handleUploadServiceImage}
+            onAddServiceImage={handleAddServiceImage}
+            onReplaceServiceImage={handleReplaceServiceImage}
+            onDeleteServiceImage={handleDeleteServiceImage}
+            onUpdateServiceDetails={handleUpdateServiceDetails}
+            onAddCity={handleAddCity}
+            onUpdateCity={handleUpdateCity}
+            onDeleteCity={handleDeleteCity}
+            onAddCityVenue={handleAddCityVenue}
+            onUpdateCityVenue={handleUpdateCityVenue}
+            onDeleteCityVenue={handleDeleteCityVenue}
+            onUploadTravelImage={handleUploadTravelImage}
+            onAddDestination={handleAddDestination}
+            onUpdateDestination={handleUpdateDestination}
+            onDeleteDestination={handleDeleteDestination}
+            onAddDestinationPackage={handleAddDestinationPackage}
+            onUpdateDestinationPackage={handleUpdateDestinationPackage}
+            onDeleteDestinationPackage={handleDeleteDestinationPackage}
+            onReviewCustomization={handleReviewCustomization}
             onUpdateConcertPrices={handleUpdateConcertPrices}
+            onUpdateConcert={handleUpdateConcert}
+            onDeleteConcert={handleDeleteConcert}
             onAddConcert={handleAddConcert}
             onVerifyTicket={handleVerifyTicket}
+            onUpdateInquiryStatus={handleUpdateInquiryStatus}
+            onDeleteInquiry={handleDeleteInquiry}
             onExitAdmin={() => navigateTo('home')}
             onLogout={handleAdminLogout}
           />
@@ -531,11 +1293,18 @@ export default function App() {
         currentPage={currentPage}
         onNavigate={(page) => navigateTo(page)}
         userName={userName}
+        onLogout={handleCustomerLogout}
         bookingsCount={bookings.length}
         ticketsCount={tickets.length}
       />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      <CustomerAuthModal
+        isOpen={Boolean(pendingAuthAction)}
+        contextLabel={pendingAuthAction?.contextLabel}
+        onClose={() => setPendingAuthAction(null)}
+        onAuthenticated={handleCustomerAuthenticated}
+      />
 
       <main className="flex-1">
         {isTransitioning ? (
@@ -547,7 +1316,10 @@ export default function App() {
             {currentPage === 'home' && (
               <HomePage
                 services={services}
+                destinations={destinations}
                 concerts={concerts}
+                activeBookingsCount={storeStats.activeBookingsCount}
+                bookedSeatsCount={storeStats.bookedSeatsCount}
                 onNavigate={(page) => navigateTo(page)}
                 onSelectService={handleSelectService}
                 onSelectConcert={handleSelectConcert}
@@ -558,6 +1330,7 @@ export default function App() {
             {currentPage === 'services' && (
               <ServicesPage
                 services={services}
+                destinations={destinations}
                 onSelectService={handleSelectService}
                 onStartBooking={handleStartBooking}
               />
@@ -566,15 +1339,22 @@ export default function App() {
             {currentPage === 'service-detail' && (
               <ServiceDetailPage
                 service={activeService}
+                destinations={destinations}
                 onBack={() => navigateTo('services')}
                 onBookPlan={handleStartBooking}
                 onNavigate={(page) => navigateTo(page)}
+                onSubmitTravelCustomization={handleSubmitTravelCustomization}
+                onSubmitServiceCustomization={handleSubmitServiceCustomization}
               />
             )}
 
             {currentPage === 'book' && (
               <BookingFormPage
                 services={services}
+                destinations={destinations}
+                cities={cities}
+                currentUser={currentUser}
+                onRequireAuth={requireCustomerAuth}
                 initialServiceId={bookingInit.serviceId}
                 initialPlanId={bookingInit.planId}
                 onCompleteBooking={handleCompleteBooking}
@@ -589,29 +1369,42 @@ export default function App() {
               />
             )}
 
-            {currentPage === 'concert-seats' && (
-              <ConcertSeatSelectionPage
-                concert={activeConcert}
-                selectedSeatIds={selectedSeatIds}
-                onToggleSeat={handleToggleSeat}
-                onClearSeats={() => setSelectedSeatIds([])}
-                onBack={() => navigateTo('concerts')}
-                onProceedToCheckout={() => navigateTo('checkout')}
-              />
-            )}
+            {currentPage === 'concert-seats' &&
+              (activeConcert ? (
+                <ConcertSeatSelectionPage
+                  concert={activeConcert}
+                  selectedSeatIds={selectedSeatIds}
+                  onToggleSeat={handleToggleSeat}
+                  onClearSeats={() => setSelectedSeatIds([])}
+                  onBack={() => navigateTo('concerts')}
+                  onProceedToCheckout={() => navigateTo('checkout')}
+                />
+              ) : (
+                <ConcertsPage
+                  concerts={concerts}
+                  onSelectConcert={handleSelectConcert}
+                />
+              ))}
 
-            {currentPage === 'checkout' && (
-              <CheckoutPage
-                concert={activeConcert}
-                selectedSeatIds={selectedSeatIds}
-                onBackToSeats={() => navigateTo('concert-seats')}
-                onCompletePurchase={handleCompleteTicketPurchase}
-              />
-            )}
+            {currentPage === 'checkout' &&
+              (activeConcert ? (
+                <CheckoutPage
+                  concert={activeConcert}
+                  selectedSeatIds={selectedSeatIds}
+                  onBackToSeats={() => navigateTo('concert-seats')}
+                  onCompletePurchase={handleCompleteTicketPurchase}
+                />
+              ) : (
+                <ConcertsPage
+                  concerts={concerts}
+                  onSelectConcert={handleSelectConcert}
+                />
+              ))}
 
             {currentPage === 'my-tickets' && (
               <MyTicketsPage
                 tickets={tickets}
+                currentUser={currentUser}
                 onNavigate={(page) => navigateTo(page)}
                 onCopyCode={(code) => {
                   if (navigator.clipboard?.writeText) {
@@ -629,6 +1422,7 @@ export default function App() {
             {currentPage === 'my-bookings' && (
               <MyBookingsPage
                 bookings={bookings}
+                currentUser={currentUser}
                 onCancelBooking={handleCancelCustomerBooking}
                 onNavigate={(page) => navigateTo(page)}
               />
@@ -636,11 +1430,11 @@ export default function App() {
 
             {currentPage === 'auth' && (
               <AuthPage
-                onSuccessAuth={(name, mode) => {
-                  setUserName(name);
+                onSuccessAuth={(user, mode) => {
+                  void handleCustomerAuthenticated(user);
                   addToast(
                     'success',
-                    mode === 'login' ? `Welcome back, ${name}` : `Account created for ${name}`,
+                    mode === 'login' ? `Welcome back, ${user.name}` : `Account created for ${user.name}`,
                     'Your MM EventNest client lounge is ready.'
                   );
                   navigateTo('home');
@@ -649,18 +1443,21 @@ export default function App() {
             )}
 
             {currentPage === 'about' && (
-              <AboutPage onNavigate={(page) => navigateTo(page)} />
+              <AboutPage
+                onNavigate={(page) => navigateTo(page)}
+                stats={{
+                  bookingsCount: storeStats.activeBookingsCount,
+                  seatsCount: storeStats.bookedSeatsCount,
+                  concertsCount: concerts.length,
+                  servicesCount: services.length,
+                }}
+              />
             )}
 
             {currentPage === 'contact' && (
               <ContactPage
-                onSendInquiry={(name, topic) =>
-                  addToast(
-                    'success',
-                    'Concierge Inquiry Received',
-                    `Thank you ${name} — our ${topic} director will contact you shortly.`
-                  )
-                }
+                officeSettings={officeSettings}
+                onSendInquiry={handleSendContactInquiry}
               />
             )}
           </>
@@ -670,9 +1467,13 @@ export default function App() {
       <Footer
         onNavigate={(page) => navigateTo(page)}
         onSelectService={handleSelectService}
+        officeSettings={officeSettings}
+        services={services}
+        cities={cities}
       />
 
       <FloatingWhatsApp
+        phoneNumber={officeSettings.phone}
         onSendQuickMessage={(msg) =>
           addToast(
             'success',

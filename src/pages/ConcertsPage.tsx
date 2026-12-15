@@ -3,6 +3,7 @@ import { Calendar, Clock, MapPin, Search, Ticket, ArrowRight } from 'lucide-reac
 import type { ConcertEvent } from '../types';
 import { formatDisplayDate, formatINR } from '../utils/format';
 import { SmartImage } from '../components/SmartImage';
+import { VenueMapModal } from '../components/VenueMapModal';
 
 interface ConcertsPageProps {
   concerts: ConcertEvent[];
@@ -10,12 +11,16 @@ interface ConcertsPageProps {
 }
 
 export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
+  const [genreFilter, setGenreFilter] = useState('All');
   const [cityFilter, setCityFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [mapConcert, setMapConcert] = useState<ConcertEvent | null>(null);
 
-  const cities = ['All', ...Array.from(new Set(concerts.map((c) => c.city)))];
+  const genres = ['All', ...Array.from(new Set(concerts.map((c) => c.genre).filter(Boolean)))];
+  const cities = ['All', ...Array.from(new Set(concerts.map((c) => c.city).filter(Boolean)))];
 
   const filtered = concerts.filter((c) => {
+    const matchesGenre = genreFilter === 'All' || c.genre === genreFilter;
     const matchesCity = cityFilter === 'All' || c.city === cityFilter;
     const q = searchQuery.trim().toLowerCase();
     const matchesQuery =
@@ -23,8 +28,9 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
       c.title.toLowerCase().includes(q) ||
       c.artist.toLowerCase().includes(q) ||
       c.venue.toLowerCase().includes(q) ||
-      c.city.toLowerCase().includes(q);
-    return matchesCity && matchesQuery;
+      c.city.toLowerCase().includes(q) ||
+      c.genre.toLowerCase().includes(q);
+    return matchesGenre && matchesCity && matchesQuery;
   });
 
   return (
@@ -41,23 +47,43 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
           </p>
 
           <div className="mt-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter concerts by city">
-              {cities.map((city) => (
-                <button
-                  key={city}
-                  type="button"
-                  role="tab"
-                  aria-selected={cityFilter === city}
-                  onClick={() => setCityFilter(city)}
-                  className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                    cityFilter === city
-                      ? 'bg-[#F5B841] text-[#1E1B4B] font-semibold'
-                      : 'bg-white/10 text-white/85 hover:bg-white/20'
-                  }`}
-                >
-                  {city}
-                </button>
-              ))}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filter concerts by category">
+                {genres.map((genre) => (
+                  <button
+                    key={genre}
+                    type="button"
+                    role="tab"
+                    aria-selected={genreFilter === genre}
+                    onClick={() => setGenreFilter(genre)}
+                    className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                      genreFilter === genre
+                        ? 'bg-[#F5B841] text-[#1E1B4B] font-semibold'
+                        : 'bg-white/10 text-white/85 hover:bg-white/20'
+                    }`}
+                  >
+                    {genre}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filter concerts by city">
+                {cities.map((city) => (
+                  <button
+                    key={city}
+                    type="button"
+                    role="tab"
+                    aria-selected={cityFilter === city}
+                    onClick={() => setCityFilter(city)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      cityFilter === city
+                        ? 'bg-white text-[#1E1B4B] font-semibold'
+                        : 'bg-white/10 text-white/75 hover:bg-white/20'
+                    }`}
+                  >
+                    {city === 'All' ? 'All Cities' : city}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="relative w-full md:w-72">
@@ -82,7 +108,16 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
       </section>
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        {filtered.length === 0 ? (
+        {concerts.length === 0 ? (
+          <div className="bg-white rounded-3xl p-12 text-center luxury-shadow border border-[#1E1B4B]/8">
+            <p className="font-serif text-2xl font-bold text-[#1E1B4B]">
+              No Live Concerts Scheduled Yet
+            </p>
+            <p className="text-sm text-[#64748B] mt-2">
+              Upcoming arena shows and reserved-seat releases published in the Admin Console will appear here automatically.
+            </p>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="bg-white rounded-3xl p-12 text-center luxury-shadow border border-[#1E1B4B]/8">
             <p className="font-serif text-2xl font-bold text-[#1E1B4B]">No matching concerts</p>
             <p className="text-sm text-[#64748B] mt-2">
@@ -91,6 +126,7 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
             <button
               type="button"
               onClick={() => {
+                setGenreFilter('All');
                 setCityFilter('All');
                 setSearchQuery('');
               }}
@@ -139,9 +175,18 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
                           <Clock className="w-4 h-4 text-[#4C1D95]" aria-hidden="true" />
                           {concert.time}
                         </span>
-                        <span className="inline-flex items-center gap-1.5 sm:col-span-2">
-                          <MapPin className="w-4 h-4 text-[#4C1D95]" aria-hidden="true" />
-                          {concert.venue}, {concert.city}
+                        <span className="inline-flex flex-wrap items-center gap-2 sm:col-span-2">
+                          <MapPin className="w-4 h-4 text-[#4C1D95] shrink-0" aria-hidden="true" />
+                          <span>
+                            {concert.venue}, {concert.city}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setMapConcert(concert)}
+                            className="text-[11px] font-semibold text-[#4C1D95] underline hover:text-[#1E1B4B]"
+                          >
+                            View Venue Map
+                          </button>
                         </span>
                       </div>
 
@@ -165,7 +210,7 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
                       className="w-full btn-gold py-3.5 px-6 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2"
                     >
                       <Ticket className="w-4 h-4" aria-hidden="true" />
-                      Select Seats (From {formatINR(concert.tierPrices.regular)})
+                      Book Tickets (From {formatINR(concert.tierPrices.regular)})
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
@@ -175,6 +220,14 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
           </div>
         )}
       </section>
+
+      <VenueMapModal
+        isOpen={Boolean(mapConcert)}
+        title={mapConcert?.venue || 'Concert Venue'}
+        subtitle={mapConcert ? `${mapConcert.title} • ${mapConcert.city}` : undefined}
+        query={mapConcert ? `${mapConcert.venue}, ${mapConcert.city}` : ''}
+        onClose={() => setMapConcert(null)}
+      />
     </div>
   );
 }

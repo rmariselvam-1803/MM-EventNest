@@ -3,9 +3,11 @@ import { Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { IMAGES } from '../data/mockData';
 import { BrandLogo } from '../components/BrandLogo';
 import { SmartImage } from '../components/SmartImage';
+import { loginCustomer, signupCustomer } from '../utils/adminApi';
+import type { UserAccount } from '../types';
 
 interface AuthPageProps {
-  onSuccessAuth: (name: string, mode: 'login' | 'signup') => void;
+  onSuccessAuth: (user: UserAccount, mode: 'login' | 'signup') => void;
 }
 
 export function AuthPage({ onSuccessAuth }: AuthPageProps) {
@@ -13,10 +15,12 @@ export function AuthPage({ onSuccessAuth }: AuthPageProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === 'signup' && name.trim().length < 2) {
       setError('Please enter your full name to create an account.');
@@ -31,11 +35,30 @@ export function AuthPage({ onSuccessAuth }: AuthPageProps) {
       return;
     }
     setError('');
-    const resolvedName =
-      mode === 'signup'
-        ? name.trim()
-        : email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-    onSuccessAuth(resolvedName, mode);
+    setSubmitting(true);
+    try {
+      const payload =
+        mode === 'signup'
+          ? await signupCustomer({
+              name: name.trim(),
+              email: email.trim(),
+              phone: phone.trim(),
+              password: password.trim(),
+            })
+          : await loginCustomer({
+              email: email.trim(),
+              password: password.trim(),
+            });
+      if (!payload.authenticated || !payload.user) {
+        setError('Unable to complete authentication.');
+        return;
+      }
+      onSuccessAuth(payload.user, mode);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -59,7 +82,7 @@ export function AuthPage({ onSuccessAuth }: AuthPageProps) {
             from a single luxury client lounge.
           </p>
           <p className="text-xs text-[#F5B841] font-medium pt-2">
-            Trusted by 1,450+ families &amp; 85,000+ live concert guests across India
+            Personal event reservations, curated travel itineraries &amp; instant digital QR passes
           </p>
         </div>
       </div>
@@ -115,19 +138,34 @@ export function AuthPage({ onSuccessAuth }: AuthPageProps) {
 
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             {mode === 'signup' && (
-              <div>
-                <label htmlFor="auth-name" className="block text-sm font-medium text-[#1E1B4B] mb-1.5">
-                  Full Name
-                </label>
-                <input
-                  id="auth-name"
-                  type="text"
-                  placeholder="Meera Sundaram"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
-                />
-              </div>
+              <>
+                <div>
+                  <label htmlFor="auth-name" className="block text-sm font-medium text-[#1E1B4B] mb-1.5">
+                    Full Name
+                  </label>
+                  <input
+                    id="auth-name"
+                    type="text"
+                    placeholder="Meera Sundaram"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="auth-phone" className="block text-sm font-medium text-[#1E1B4B] mb-1.5">
+                    Phone Number
+                  </label>
+                  <input
+                    id="auth-phone"
+                    type="tel"
+                    placeholder="+91 98765 43210"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
+                  />
+                </div>
+              </>
             )}
 
             <div>
@@ -174,9 +212,14 @@ export function AuthPage({ onSuccessAuth }: AuthPageProps) {
 
             <button
               type="submit"
-              className="w-full btn-gold py-3.5 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2"
+              disabled={submitting}
+              className="w-full btn-gold py-3.5 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              {mode === 'login' ? 'Sign In to EventNest' : 'Create My Account'}
+              {submitting
+                ? 'Please wait...'
+                : mode === 'login'
+                ? 'Sign In to EventNest'
+                : 'Create My Account'}
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </form>

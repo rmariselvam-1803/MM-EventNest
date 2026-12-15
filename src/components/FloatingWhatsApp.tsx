@@ -1,18 +1,37 @@
 import { useState } from 'react';
-import { MessageCircle, X, Send } from 'lucide-react';
+import { MessageCircle, X, Send, ExternalLink } from 'lucide-react';
+import { OFFICE_CONTACT } from '../utils/contactInfo';
 
 interface FloatingWhatsAppProps {
   onSendQuickMessage: (msg: string) => void;
+  phoneNumber?: string;
 }
 
-export function FloatingWhatsApp({ onSendQuickMessage }: FloatingWhatsAppProps) {
+export function buildWhatsAppUrl(phoneNumber?: string, message?: string): string {
+  const digitsOnly = (phoneNumber || OFFICE_CONTACT.phoneDisplay).replace(/\D/g, '');
+  const normalized =
+    digitsOnly.length === 10
+      ? `91${digitsOnly}`
+      : digitsOnly.startsWith('0') && digitsOnly.length === 11
+      ? `91${digitsOnly.slice(1)}`
+      : digitsOnly || '918270365531';
+  const text = encodeURIComponent(
+    message?.trim() || 'Hello MM EventNest! I would like to inquire about event planning or concert tickets.'
+  );
+  return `https://wa.me/${normalized}?text=${text}`;
+}
+
+export function FloatingWhatsApp({ onSendQuickMessage, phoneNumber }: FloatingWhatsAppProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
+  const displayPhone = phoneNumber?.trim() || OFFICE_CONTACT.phoneDisplay;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft.trim()) return;
-    onSendQuickMessage(draft.trim());
+    const message = draft.trim();
+    window.open(buildWhatsAppUrl(displayPhone, message), '_blank', 'noopener,noreferrer');
+    onSendQuickMessage(message);
     setDraft('');
     setOpen(false);
   };
@@ -37,8 +56,18 @@ export function FloatingWhatsApp({ onSendQuickMessage }: FloatingWhatsAppProps) 
           </div>
           <div className="p-4 bg-[#FAF8F5] space-y-3">
             <div className="rounded-2xl bg-white p-3 text-xs text-[#1E293B] border border-[#1E1B4B]/8 leading-relaxed">
-              Hello! Planning a wedding, trip, concert, or gala? Message our MM EventNest concierge directly on WhatsApp (+91 98400 77889).
+              Hello! Planning a wedding, trip, concert, or gala? Chat with our MM EventNest concierge directly on WhatsApp ({displayPhone}).
             </div>
+            <a
+              href={buildWhatsAppUrl(displayPhone)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full py-2.5 px-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Open WhatsApp Chat
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
             <form onSubmit={handleSubmit} className="flex items-center gap-2">
               <label htmlFor="wa-concierge-input" className="sr-only">
                 Write a WhatsApp message

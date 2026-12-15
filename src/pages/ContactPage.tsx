@@ -1,13 +1,39 @@
 import { useState } from 'react';
-import { CheckCircle2, Clock, Mail, MapPin, Phone, Send } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Mail,
+  MapPin,
+  Phone,
+  Send,
+} from 'lucide-react';
+import type { OfficeSettings } from '../types';
 import { IMAGES } from '../data/mockData';
+import {
+  DEFAULT_OFFICE_SETTINGS,
+  buildGoogleMapsEmbedUrl,
+  buildGoogleMapsLinkUrl,
+} from '../utils/contactInfo';
 import { SmartImage } from '../components/SmartImage';
 
-interface ContactPageProps {
-  onSendInquiry: (name: string, topic: string) => void;
+export interface ContactInquiryPayload {
+  name: string;
+  email: string;
+  phone: string;
+  topic: string;
+  message: string;
 }
 
-export function ContactPage({ onSendInquiry }: ContactPageProps) {
+interface ContactPageProps {
+  onSendInquiry: (inquiry: ContactInquiryPayload) => Promise<void> | void;
+  officeSettings?: OfficeSettings;
+}
+
+export function ContactPage({
+  onSendInquiry,
+  officeSettings = DEFAULT_OFFICE_SETTINGS,
+}: ContactPageProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -15,6 +41,17 @@ export function ContactPage({ onSendInquiry }: ContactPageProps) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
+
+  const mapEmbedUrl = buildGoogleMapsEmbedUrl(
+    officeSettings.latitude,
+    officeSettings.longitude
+  );
+  const mapLinkUrl = buildGoogleMapsLinkUrl(
+    officeSettings.latitude,
+    officeSettings.longitude
+  );
+  const cleanPhoneHref = `tel:${officeSettings.phone.replace(/[^+\d]/g, '')}`;
+  const cleanEmailHref = `mailto:${officeSettings.email.trim()}`;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,7 +69,13 @@ export function ContactPage({ onSendInquiry }: ContactPageProps) {
     }
     setError('');
     setSubmitted(true);
-    onSendInquiry(name.trim(), topic);
+    void onSendInquiry({
+      name: name.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      topic,
+      message: message.trim(),
+    });
   };
 
   return (
@@ -50,7 +93,7 @@ export function ContactPage({ onSendInquiry }: ContactPageProps) {
         </div>
       </section>
 
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12">
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 space-y-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Contact Info & Studio Photo */}
           <div className="lg:col-span-5 space-y-6">
@@ -63,35 +106,54 @@ export function ContactPage({ onSendInquiry }: ContactPageProps) {
             </div>
 
             <div className="bg-white rounded-3xl p-6 luxury-shadow border border-[#1E1B4B]/8 space-y-5">
-              <h2 className="font-serif text-2xl font-bold text-[#1E1B4B]">Regional Studios</h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-serif text-2xl font-bold text-[#1E1B4B]">Office &amp; Concierge</h2>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16A34A] bg-[#16A34A]/10 px-2.5 py-1 rounded-full">
+                  Official Office
+                </span>
+              </div>
               <div className="space-y-4 text-sm text-[#1E293B]">
                 <div className="flex items-start gap-3">
                   <MapPin className="w-5 h-5 text-[#4C1D95] mt-0.5 shrink-0" aria-hidden="true" />
-                  <div>
-                    <p className="font-semibold">Chennai Flagship Lounge</p>
-                    <p className="text-xs text-[#64748B] mt-0.5">
-                      24 Khader Nawaz Khan Road, Nungambakkam, Chennai 600006
+                  <div className="space-y-1.5 min-w-0">
+                    <p className="font-semibold">{officeSettings.officeName}</p>
+                    <p className="text-xs text-[#64748B] leading-relaxed">
+                      {officeSettings.address}
+                    </p>
+                    <p className="text-[11px] text-[#64748B] tabular-nums">
+                      Coordinates: {officeSettings.latitude.toFixed(5)},{' '}
+                      {officeSettings.longitude.toFixed(5)}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
                   <Phone className="w-5 h-5 text-[#4C1D95] mt-0.5 shrink-0" aria-hidden="true" />
                   <div>
-                    <p className="font-semibold tabular-nums">+91 98400 77889</p>
+                    <a
+                      href={cleanPhoneHref}
+                      className="font-semibold tabular-nums hover:text-[#4C1D95] transition-colors"
+                    >
+                      {officeSettings.phone}
+                    </a>
                     <p className="text-xs text-[#64748B]">Direct Concierge &amp; WhatsApp Desk</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
                   <Mail className="w-5 h-5 text-[#4C1D95] mt-0.5 shrink-0" aria-hidden="true" />
                   <div>
-                    <p className="font-semibold">concierge@mmeventnest.in</p>
+                    <a
+                      href={cleanEmailHref}
+                      className="font-semibold hover:text-[#4C1D95] transition-colors break-all"
+                    >
+                      {officeSettings.email}
+                    </a>
                     <p className="text-xs text-[#64748B]">Proposals &amp; Corporate Inquiries</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
                   <Clock className="w-5 h-5 text-[#4C1D95] mt-0.5 shrink-0" aria-hidden="true" />
                   <div>
-                    <p className="font-semibold">Mon – Sun · 9:30 AM – 8:30 PM IST</p>
+                    <p className="font-semibold">{officeSettings.hours}</p>
                     <p className="text-xs text-[#64748B]">Private weekend consultations available</p>
                   </div>
                 </div>
@@ -177,7 +239,7 @@ export function ContactPage({ onSendInquiry }: ContactPageProps) {
                       type="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+91 98400 00000"
+                      placeholder="+91 8270365531"
                       className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
                     />
                   </div>
@@ -229,6 +291,45 @@ export function ContactPage({ onSendInquiry }: ContactPageProps) {
                 </button>
               </form>
             )}
+          </div>
+        </div>
+
+        {/* Office Location Map */}
+        <div className="bg-white rounded-3xl overflow-hidden luxury-shadow border border-[#1E1B4B]/8">
+          <div className="p-6 sm:p-7 border-b border-[#1E1B4B]/8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold text-[#4C1D95]">
+                Verified Studio Pin
+              </p>
+              <h2 className="font-serif text-2xl font-bold text-[#1E1B4B] mt-0.5">
+                Where Our Office Is Located
+              </h2>
+              <p className="text-xs sm:text-sm text-[#64748B] mt-1">
+                {officeSettings.address}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <a
+                href={mapLinkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-gold px-4 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                Open in Google Maps
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+
+          <div className="w-full h-[340px] sm:h-[420px] bg-[#FAF8F5]">
+            <iframe
+              title="MM EventNest Office Location Map"
+              src={mapEmbedUrl}
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+              className="w-full h-full border-0"
+              allowFullScreen
+            />
           </div>
         </div>
       </section>

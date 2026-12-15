@@ -4,11 +4,15 @@ import { formatINR, calculateCountdown } from './format';
 import {
   calculateBookingTotals,
   calculateSeatsSummary,
+  calculateServiceCustomizationEstimate,
+  calculateTravelCustomizationEstimate,
+  extractPassCode,
   validateBookingStep,
   validateCheckoutPayment,
+  verifyPassScan,
   verifyTicketScan,
 } from './bookingLogic';
-import type { Seat, TicketOrder } from '../types';
+import type { Booking, Seat, TicketOrder } from '../types';
 
 test('formatINR formats Indian currency groupings accurately', () => {
   assert.equal(formatINR(499), '₹499');
@@ -165,4 +169,133 @@ test('calculateCountdown breaks remaining time into days, hours, minutes, second
   assert.equal(parts.minutes, 15);
   assert.equal(parts.seconds, 42);
   assert.equal(parts.isExpired, false);
+});
+
+test('calculateTravelCustomizationEstimate computes deterministic prices and flags quotation requests', () => {
+  const deterministic = calculateTravelCustomizationEstimate({
+    basePackagePrice: 5500,
+    packageName: 'Economy',
+    travellers: 2,
+    accommodation: 'standard',
+    transportation: 'private-sedan',
+    additionalSightseeing: '',
+  });
+  assert.equal(deterministic.requiresAdminApproval, false);
+  assert.equal(deterministic.estimatedPrice, 5500 * 2 + 2000 * 2 + 3500);
+
+  const quotationNeeded = calculateTravelCustomizationEstimate({
+    basePackagePrice: 10500,
+    packageName: 'Standard',
+    travellers: 3,
+    accommodation: 'standard',
+    transportation: 'private-sedan',
+    additionalSightseeing: 'Mudumalai Wildlife Safari',
+  });
+  assert.equal(quotationNeeded.requiresAdminApproval, true);
+  assert.equal(quotationNeeded.estimatedPrice, null);
+});
+
+test('verifyPassScan validates both concert tickets and wedding/party/travel event bookings', () => {
+  const sampleTickets: TicketOrder[] = [
+    {
+      id: 'ord-1',
+      ticketCode: 'MMT-2026-8841',
+      concertId: 'con-ar',
+      concertTitle: 'Anirudh Live Arena',
+      artist: 'Anirudh Ravichander',
+      concertDate: '2026-10-18',
+      concertTime: '7:00 PM',
+      venue: 'Nehru Indoor Stadium',
+      city: 'Chennai',
+      image: '/images/service_concert_stage_1796882860812.jpg',
+      seatIds: ['A1'],
+      zones: ['vip'],
+      holderName: 'Aarav',
+      holderEmail: 'aarav@example.com',
+      paymentMethod: 'upi',
+      totalPaid: 2500,
+      purchasedAt: '2026-09-01',
+      scanned: false,
+    },
+  ];
+  const sampleBookings: Booking[] = [
+    {
+      id: 'MMB-2026-4201',
+      serviceId: 'wedding',
+      serviceTitle: 'Wedding Event Decoration',
+      planId: 'wed-premium',
+      planName: 'Royal Heritage Stage',
+      eventDate: '2027-02-14',
+      city: 'Madurai',
+      venue: 'Meenakshi Convention Palace',
+      guestCount: 300,
+      customerName: 'Divya',
+      customerEmail: 'divya@example.com',
+      customerPhone: '8270365531',
+      totalAmount: 185000,
+      advanceAmount: 55500,
+      status: 'confirmed',
+      createdAt: '2026-12-10',
+    },
+    {
+      id: 'MMB-2026-4202',
+      serviceId: 'travel',
+      serviceTitle: 'Curated Travelling Packages',
+      planId: 'ooty-luxury',
+      planName: 'Ooty · Luxury',
+      eventDate: '2027-03-01',
+      city: 'Ooty',
+      venue: 'Ooty Heritage Resort',
+      guestCount: 4,
+      customerName: 'Surya',
+      customerEmail: 'surya@example.com',
+      customerPhone: '8270365531',
+      totalAmount: 66000,
+      advanceAmount: 19800,
+      status: 'confirmed',
+      createdAt: '2026-12-10',
+      checkedIn: true,
+      checkedInAt: '10:15 AM',
+    },
+  ];
+
+  assert.equal(extractPassCode('{"code":"mmb-2026-4201"}'), 'MMB-2026-4201');
+  const ticketRes = verifyPassScan('MMT-2026-8841', sampleTickets, sampleBookings);
+  assert.equal(ticketRes.status, 'allowed');
+  assert.equal(ticketRes.kind, 'ticket');
+
+  const bookingRes = verifyPassScan('mmb-2026-4201', sampleTickets, sampleBookings);
+  assert.equal(bookingRes.status, 'allowed');
+  assert.equal(bookingRes.kind, 'booking');
+  assert.equal(bookingRes.booking?.city, 'Madurai');
+
+  const duplicateBookingRes = verifyPassScan('MMB-2026-4202', sampleTickets, sampleBookings);
+  assert.equal(duplicateBookingRes.status, 'already_used');
+  assert.equal(duplicateBookingRes.kind, 'booking');
+});
+
+test('calculateServiceCustomizationEstimate separates fixed additional charges and requires quote for celebrity/custom specs', () => {
+  const deterministic = calculateServiceCustomizationEstimate({
+    basePackagePrice: 19999,
+    selectedAddons: [
+      { id: 'wed-addon-flowers', name: 'Additional Flower Arrangements', price: 6500, requiresQuote: false },
+      { id: 'wed-addon-lighting', name: 'Lighting Arrangements', price: 7500, requiresQuote: false },
+    ],
+    customNotes: '',
+  });
+  assert.equal(deterministic.additionalChargesTotal, 14000);
+  assert.equal(deterministic.requiresAdminApproval, false);
+  assert.equal(deterministic.estimatedPrice, 33999);
+
+  const celebrityQuote = calculateServiceCustomizationEstimate({
+    basePackagePrice: 150000,
+    selectedAddons: [
+      { id: 'con-addon-band', name: 'Request Live Music Band', price: 28000, requiresQuote: false },
+      { id: 'con-addon-celebrity', name: 'Celebrity Artist', price: null, requiresQuote: true },
+    ],
+    requestedArtistOrDirector: 'A.R. Rahman',
+  });
+  assert.equal(celebrityQuote.additionalChargesTotal, 28000);
+  assert.equal(celebrityQuote.requiresAdminApproval, true);
+  assert.equal(celebrityQuote.estimatedPrice, null);
 });
