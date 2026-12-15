@@ -70,6 +70,11 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.json(store.getPublicStorefront());
   });
 
+  app.get('/api/office', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ officeSettings: store.getOfficeSettings() });
+  });
+
   app.post('/api/bookings', (req, res) => {
     const result = store.addBooking(req.body);
     if (!result.ok) {
@@ -190,8 +195,37 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   // Protected Admin Data & Action APIs
   app.get('/api/admin/dashboard', auth.requireAdminAuth, (_req: AdminAuthRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.json(store.getAdminDashboard());
   });
+
+  app.get('/api/admin/office', auth.requireAdminAuth, (_req: AdminAuthRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({ officeSettings: store.getOfficeSettings() });
+  });
+
+  app.patch(
+    '/api/admin/office',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const body = req.body ?? {};
+      if (typeof body.address !== 'string' || !body.address.trim()) {
+        res.status(400).json({ error: 'Office address is required.' });
+        return;
+      }
+      const officeSettings = store.updateOfficeSettings({
+        officeName: typeof body.officeName === 'string' ? body.officeName : undefined,
+        address: body.address,
+        latitude: body.latitude !== undefined ? Number(body.latitude) : undefined,
+        longitude: body.longitude !== undefined ? Number(body.longitude) : undefined,
+        phone: typeof body.phone === 'string' ? body.phone : undefined,
+        email: typeof body.email === 'string' ? body.email : undefined,
+        hours: typeof body.hours === 'string' ? body.hours : undefined,
+      });
+      res.json({ officeSettings });
+    }
+  );
 
   app.patch(
     '/api/admin/bookings/:id/status',

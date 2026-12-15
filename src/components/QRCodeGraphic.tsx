@@ -1,74 +1,70 @@
+import { useMemo } from 'react';
+import QRCode from 'qrcode';
+
 interface QRCodeGraphicProps {
   value: string;
   size?: number;
   className?: string;
 }
 
-/**
- * Renders a deterministic, crisp geometric QR-style SVG code seeded by the ticket code.
- */
-export function QRCodeGraphic({ value, size = 120, className = '' }: QRCodeGraphicProps) {
-  const grid = 21;
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i++) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
+const QUIET_ZONE = 4;
 
-  const isFinderArea = (r: number, c: number) => {
-    const topLeft = r < 7 && c < 7;
-    const topRight = r < 7 && c >= grid - 7;
-    const bottomLeft = r >= grid - 7 && c < 7;
-    return topLeft || topRight || bottomLeft;
-  };
+/** Generates a single SVG path string representing all dark modules of a real QR matrix. */
+export function buildQRCodeSvgMatrix(value: string): { totalSize: number; pathData: string } {
+  const safeValue = value.trim() || 'MM-EVENTNEST';
+  const qr = QRCode.create(safeValue, { errorCorrectionLevel: 'M' });
+  const { modules } = qr;
+  const moduleCount = modules.size;
+  const totalSize = moduleCount + QUIET_ZONE * 2;
+  const commands: string[] = [];
 
-  const isFinderDark = (r: number, c: number) => {
-    const checkBox = (lr: number, lc: number) => {
-      if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
-      if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
-      return false;
-    };
-    if (r < 7 && c < 7) return checkBox(r, c);
-    if (r < 7 && c >= grid - 7) return checkBox(r, c - (grid - 7));
-    if (r >= grid - 7 && c < 7) return checkBox(r - (grid - 7), c);
-    return false;
-  };
-
-  const cells: { x: number; y: number }[] = [];
-  for (let r = 0; r < grid; r++) {
-    for (let c = 0; c < grid; c++) {
-      if (isFinderArea(r, c)) {
-        if (isFinderDark(r, c)) cells.push({ x: c, y: r });
-      } else {
-        const seed = Math.abs(Math.imul(hash ^ (r * 31 + c * 17), 2654435761));
-        if ((seed >>> 24) % 100 < 48) {
-          cells.push({ x: c, y: r });
-        }
+  for (let row = 0; row < moduleCount; row++) {
+    for (let col = 0; col < moduleCount; col++) {
+      if (modules.get(row, col)) {
+        commands.push(`M${col + QUIET_ZONE} ${row + QUIET_ZONE}h1v1h-1z`);
       }
     }
   }
+
+  return { totalSize, pathData: commands.join('') };
+}
+
+/** Downloads a high-contrast 512px PNG QR code pass ready for gate or coordinator scanning. */
+export async function downloadQRCodePng(value: string, filename = 'mm-eventnest-pass.png'): Promise<void> {
+  const safeValue = value.trim() || 'MM-EVENTNEST';
+  const dataUrl = await QRCode.toDataURL(safeValue, {
+    errorCorrectionLevel: 'M',
+    width: 512,
+    margin: 4,
+    color: {
+      dark: '#1E1B4B',
+      light: '#FFFFFF',
+    },
+  });
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = filename.endsWith('.png') ? filename : `${filename}.png`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+/** Deterministic, ISO-scannable QR SVG generated directly from pass code / ticket ID. */
+export function QRCodeGraphic({ value, size = 120, className = '' }: QRCodeGraphicProps) {
+  const { totalSize, pathData } = useMemo(() => buildQRCodeSvgMatrix(value), [value]);
 
   return (
     <svg
       width={size}
       height={size}
-      viewBox={`0 0 ${grid + 2} ${grid + 2}`}
-      className={`rounded-xl bg-white p-1 ${className}`}
+      viewBox={`0 0 ${totalSize} ${totalSize}`}
+      className={`rounded-xl bg-white p-2 border border-[#1E1B4B]/10 ${className}`}
       role="img"
-      aria-label={`QR Code for ticket ${value}`}
+      aria-label={`Scannable QR pass for ${value}`}
+      shapeRendering="crispEdges"
     >
-      <rect x="0" y="0" width={grid + 2} height={grid + 2} fill="#FFFFFF" rx="1.5" />
-      {cells.map((cell, idx) => (
-        <rect
-          key={idx}
-          x={cell.x + 1}
-          y={cell.y + 1}
-          width={0.95}
-          height={0.95}
-          rx={0.18}
-          fill="#1E1B4B"
-        />
-      ))}
+      <rect x={0} y={0} width={totalSize} height={totalSize} fill="#FFFFFF" />
+      <path d={pathData} fill="#1E1B4B" />
     </svg>
   );
 }

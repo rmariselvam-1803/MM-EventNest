@@ -1,3 +1,5 @@
+import type { OfficeSettings } from '../types';
+
 export interface OfficeLocation {
   label: string;
   address: string;
@@ -22,12 +24,66 @@ export const DEFAULT_OFFICE_LOCATION: OfficeLocation = {
   isLive: false,
 };
 
+export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = {
+  officeName: 'MM EventNest Studio & Office',
+  address: 'Chennai, Tamil Nadu, India',
+  latitude: 13.0827,
+  longitude: 80.2707,
+  phone: '+91 8270365531',
+  email: 'rmariselvam1803@gmail.com',
+  hours: 'Mon - Sun · 9:00 AM - 8:30 PM',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
 export function buildGoogleMapsEmbedUrl(latitude: number, longitude: number): string {
   return `https://maps.google.com/maps?q=${encodeURIComponent(`${latitude},${longitude}`)}&z=15&output=embed`;
 }
 
 export function buildGoogleMapsLinkUrl(latitude: number, longitude: number): string {
   return `https://www.google.com/maps?q=${encodeURIComponent(`${latitude},${longitude}`)}`;
+}
+
+export function buildGoogleMapsSearchUrl(query: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query.trim())}`;
+}
+
+export function buildGoogleMapsQueryEmbedUrl(query: string): string {
+  return `https://maps.google.com/maps?q=${encodeURIComponent(query.trim())}&z=15&output=embed`;
+}
+
+export async function geocodeAddressQuery(query: string): Promise<{
+  latitude: number;
+  longitude: number;
+  displayName: string;
+} | null> {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(
+      trimmed
+    )}`;
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{
+      lat?: string;
+      lon?: string;
+      display_name?: string;
+    }>;
+    const first = rows?.[0];
+    if (!first?.lat || !first?.lon) return null;
+    const latitude = Number(first.lat);
+    const longitude = Number(first.lon);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+    return {
+      latitude,
+      longitude,
+      displayName: first.display_name?.trim() || trimmed,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function reverseGeocodeCoordinates(

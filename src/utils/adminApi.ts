@@ -3,6 +3,7 @@ import type {
   BookingStatus,
   ConcertEvent,
   ContactInquiry,
+  OfficeSettings,
   ScanLogEntry,
   SeatZone,
   ServiceId,
@@ -36,12 +37,14 @@ export interface StorefrontPayload {
   concerts: ConcertEvent[];
   bookings: Booking[];
   tickets: TicketOrder[];
+  officeSettings?: OfficeSettings;
 }
 
 export interface AdminDashboardPayload extends StorefrontPayload {
   customizations: TravelCustomizationRequest[];
   inquiries: ContactInquiry[];
   scanLogs: ScanLogEntry[];
+  officeSettings: OfficeSettings;
 }
 
 export interface AdminSessionPayload {
@@ -343,6 +346,7 @@ export async function createAdminConcert(concert: {
 export async function verifyAdminTicket(code: string): Promise<{
   result: ScanVerificationResult;
   tickets: TicketOrder[];
+  bookings?: Booking[];
   scanLogs: ScanLogEntry[];
 }> {
   const res = await fetch('/api/admin/tickets/verify', {
@@ -354,8 +358,21 @@ export async function verifyAdminTicket(code: string): Promise<{
   return parseJsonResponse<{
     result: ScanVerificationResult;
     tickets: TicketOrder[];
+    bookings?: Booking[];
     scanLogs: ScanLogEntry[];
   }>(res);
+}
+
+export async function updateAdminOfficeSettings(
+  updates: Partial<OfficeSettings>
+): Promise<{ officeSettings: OfficeSettings }> {
+  const res = await fetch('/api/admin/office', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(updates),
+  });
+  return parseJsonResponse<{ officeSettings: OfficeSettings }>(res);
 }
 
 export async function updateAdminInquiryStatus(

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ArrowLeft,
+  Building2,
   CalendarCheck2,
   Compass,
   LayoutDashboard,
@@ -18,6 +19,7 @@ import type {
   BookingStatus,
   ConcertEvent,
   ContactInquiry,
+  OfficeSettings,
   ScanLogEntry,
   SeatZone,
   ServiceId,
@@ -35,7 +37,9 @@ import { AdminServices } from './AdminServices';
 import { AdminTravel } from './AdminTravel';
 import { AdminConcerts } from './AdminConcerts';
 import { AdminQRScanner } from './AdminQRScanner';
+import { AdminOffice } from './AdminOffice';
 import { AdminInquiries } from './AdminInquiries';
+import { DEFAULT_OFFICE_SETTINGS } from '../../utils/contactInfo';
 
 interface AdminPortalProps {
   bookings: Booking[];
@@ -46,7 +50,9 @@ interface AdminPortalProps {
   tickets: TicketOrder[];
   inquiries?: ContactInquiry[];
   scanLogs: ScanLogEntry[];
+  officeSettings?: OfficeSettings;
   adminUsername?: string;
+  onSaveOffice?: (updates: Partial<OfficeSettings>) => Promise<void> | void;
   onUpdateBookingStatus: (bookingId: string, status: BookingStatus) => void;
   onDeleteBooking?: (bookingId: string) => void;
   onAddServicePlan?: (
@@ -141,6 +147,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[
   { id: 'travel', label: 'Travel Destinations', icon: Compass },
   { id: 'concerts', label: 'Concerts & Tickets', icon: Music },
   { id: 'scanner', label: 'QR Gate Scanner', icon: QrCode },
+  { id: 'office', label: 'Office & Location', icon: Building2 },
   { id: 'inquiries', label: 'Contact Inquiries', icon: MessageSquare },
 ];
 
@@ -153,7 +160,9 @@ export function AdminPortal({
   tickets,
   inquiries = [],
   scanLogs,
+  officeSettings = DEFAULT_OFFICE_SETTINGS,
   adminUsername,
+  onSaveOffice = () => {},
   onUpdateBookingStatus,
   onDeleteBooking = () => {},
   onAddServicePlan = () => {},
@@ -362,8 +371,15 @@ export function AdminPortal({
           {activeTab === 'scanner' && (
             <AdminQRScanner
               tickets={tickets}
+              bookings={bookings}
               scanLogs={scanLogs}
               onVerifyTicket={onVerifyTicket}
+            />
+          )}
+          {activeTab === 'office' && (
+            <AdminOffice
+              officeSettings={officeSettings}
+              onSaveOffice={onSaveOffice}
             />
           )}
           {activeTab === 'inquiries' && (

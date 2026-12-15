@@ -16,7 +16,19 @@ export type AdminTab =
   | 'travel'
   | 'concerts'
   | 'scanner'
+  | 'office'
   | 'inquiries';
+
+export interface OfficeSettings {
+  officeName: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  phone: string;
+  email: string;
+  hours: string;
+  updatedAt: string;
+}
 
 export type TravelAccommodationTier = 'budget' | 'standard' | 'luxury';
 
@@ -178,6 +190,8 @@ export interface Booking {
   advanceAmount: number;
   status: BookingStatus;
   createdAt: string;
+  checkedIn?: boolean;
+  checkedInAt?: string;
 }
 
 export interface TicketOrder {
@@ -205,6 +219,7 @@ export interface TicketOrder {
 export interface ScanLogEntry {
   id: string;
   ticketCode: string;
+  passKind?: 'ticket' | 'booking';
   status: 'allowed' | 'already_used' | 'not_found';
   holderName?: string;
   concertTitle?: string;

@@ -10,6 +10,7 @@ import type {
   BookingStatus,
   ConcertEvent,
   ContactInquiry,
+  OfficeSettings,
   ScanLogEntry,
   SeatZone,
   ServiceId,
@@ -24,9 +25,10 @@ import type {
 } from '../src/types.ts';
 import {
   calculateTravelCustomizationEstimate,
-  verifyTicketScan,
+  verifyPassScan,
   type ScanVerificationResult,
 } from '../src/utils/bookingLogic.ts';
+import { DEFAULT_OFFICE_SETTINGS } from '../src/utils/contactInfo.ts';
 import { INITIAL_TRAVEL_DESTINATIONS } from './travelSeed.ts';
 
 function cloneData<T>(value: T): T {
@@ -118,6 +120,7 @@ interface PersistedDatabase {
   tickets: TicketOrder[];
   inquiries: ContactInquiry[];
   scanLogs: ScanLogEntry[];
+  officeSettings?: OfficeSettings;
 }
 
 function deduplicateDestinations(list: TravelDestination[]): TravelDestination[] {
@@ -146,6 +149,7 @@ export class EventNestStore {
   private tickets: TicketOrder[];
   private inquiries: ContactInquiry[];
   private scanLogs: ScanLogEntry[];
+  private officeSettings: OfficeSettings;
   private readonly dbPath: string | null;
 
   constructor(options: { dbPath?: string | null } = {}) {
@@ -159,6 +163,7 @@ export class EventNestStore {
     this.tickets = [];
     this.inquiries = [];
     this.scanLogs = [];
+    this.officeSettings = cloneData(DEFAULT_OFFICE_SETTINGS);
 
     if (this.dbPath) {
       this.loadFromDisk();
@@ -199,6 +204,18 @@ export class EventNestStore {
       if (Array.isArray(parsed.scanLogs)) {
         this.scanLogs = parsed.scanLogs;
       }
+      if (parsed.officeSettings && typeof parsed.officeSettings === 'object') {
+        this.officeSettings = {
+          ...DEFAULT_OFFICE_SETTINGS,
+          ...parsed.officeSettings,
+          latitude: Number.isFinite(Number(parsed.officeSettings.latitude))
+            ? Number(parsed.officeSettings.latitude)
+            : DEFAULT_OFFICE_SETTINGS.latitude,
+          longitude: Number.isFinite(Number(parsed.officeSettings.longitude))
+            ? Number(parsed.officeSettings.longitude)
+            : DEFAULT_OFFICE_SETTINGS.longitude,
+        };
+      }
     } catch {
       this.persistToDisk();
     }
@@ -217,6 +234,7 @@ export class EventNestStore {
         tickets: this.tickets,
         inquiries: this.inquiries,
         scanLogs: this.scanLogs,
+        officeSettings: this.officeSettings,
       };
       fs.writeFileSync(this.dbPath, JSON.stringify(payload, null, 2), 'utf8');
     } catch {
@@ -245,6 +263,7 @@ export class EventNestStore {
     concerts: ConcertEvent[];
     bookings: Booking[];
     tickets: TicketOrder[];
+    officeSettings: OfficeSettings;
   } {
     return {
       services: cloneData(this.services),
@@ -260,6 +279,7 @@ export class EventNestStore {
         ...t,
         holderEmail: '',
       })),
+      officeSettings: cloneData(this.officeSettings),
     };
   }
 
@@ -272,6 +292,7 @@ export class EventNestStore {
     tickets: TicketOrder[];
     inquiries: ContactInquiry[];
     scanLogs: ScanLogEntry[];
+    officeSettings: OfficeSettings;
   } {
     return {
       services: cloneData(this.services),
@@ -282,7 +303,50 @@ export class EventNestStore {
       tickets: cloneData(this.tickets),
       inquiries: cloneData(this.inquiries),
       scanLogs: cloneData(this.scanLogs),
+      officeSettings: cloneData(this.officeSettings),
     };
+  }
+
+  getOfficeSettings(): OfficeSettings {
+    return cloneData(this.officeSettings);
+  }
+
+  updateOfficeSettings(input: Partial<OfficeSettings>): OfficeSettings {
+    const nextLat = Number(input.latitude);
+    const nextLng = Number(input.longitude);
+    this.officeSettings = {
+      officeName:
+        typeof input.officeName === 'string' && input.officeName.trim()
+          ? input.officeName.trim()
+          : this.officeSettings.officeName,
+      address:
+        typeof input.address === 'string' && input.address.trim()
+          ? input.address.trim()
+          : this.officeSettings.address,
+      latitude:
+        Number.isFinite(nextLat) && nextLat >= -90 && nextLat <= 90
+          ? Number(nextLat.toFixed(6))
+          : this.officeSettings.latitude,
+      longitude:
+        Number.isFinite(nextLng) && nextLng >= -180 && nextLng <= 180
+          ? Number(nextLng.toFixed(6))
+          : this.officeSettings.longitude,
+      phone:
+        typeof input.phone === 'string' && input.phone.trim()
+          ? input.phone.trim()
+          : this.officeSettings.phone,
+      email:
+        typeof input.email === 'string' && input.email.trim()
+          ? input.email.trim()
+          : this.officeSettings.email,
+      hours:
+        typeof input.hours === 'string' && input.hours.trim()
+          ? input.hours.trim()
+          : this.officeSettings.hours,
+      updatedAt: new Date().toISOString(),
+    };
+    this.persistToDisk();
+    return cloneData(this.officeSettings);
   }
 
   // --- Travel Destinations & Packages CRUD ---
@@ -960,9 +1024,10 @@ export class EventNestStore {
   verifyAndScanTicket(rawCode: string): {
     result: ScanVerificationResult;
     tickets: TicketOrder[];
+    bookings: Booking[];
     scanLogs: ScanLogEntry[];
   } {
-    const result = verifyTicketScan(rawCode, this.tickets);
+    const result = verifyPassScan(rawCode, this.tickets, this.bookings);
     const nowTime = new Date().toLocaleTimeString('en-IN', {
       hour: '2-digit',
       minute: '2-digit',
@@ -973,15 +1038,25 @@ export class EventNestStore {
       this.tickets = this.tickets.map((t) =>
         t.id === targetId ? { ...t, scanned: true, scannedAt: nowTime } : t
       );
+    } else if (result.status === 'allowed' && result.booking) {
+      const targetBookingId = result.booking.id;
+      this.bookings = this.bookings.map((b) =>
+        b.id === targetBookingId ? { ...b, checkedIn: true, checkedInAt: nowTime } : b
+      );
     }
 
     const entry: ScanLogEntry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       ticketCode: rawCode.trim().toUpperCase() || 'EMPTY',
+      passKind: result.kind ?? (result.booking ? 'booking' : 'ticket'),
       status: result.status,
-      holderName: result.ticket?.holderName,
-      concertTitle: result.ticket?.concertTitle,
-      seats: result.ticket?.seatIds.join(', '),
+      holderName: result.ticket?.holderName ?? result.booking?.customerName,
+      concertTitle:
+        result.ticket?.concertTitle ??
+        (result.booking ? `${result.booking.serviceTitle} (${result.booking.planName})` : undefined),
+      seats:
+        result.ticket?.seatIds.join(', ') ??
+        (result.booking ? `${result.booking.city} • ${result.booking.venue}` : undefined),
       timestamp: nowTime,
     };
 
@@ -991,6 +1066,7 @@ export class EventNestStore {
     return {
       result: cloneData(result),
       tickets: cloneData(this.tickets),
+      bookings: cloneData(this.bookings),
       scanLogs: cloneData(this.scanLogs),
     };
   }

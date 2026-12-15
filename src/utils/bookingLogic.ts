@@ -1,4 +1,5 @@
 import type {
+  Booking,
   BookingDraft,
   PaymentInput,
   Seat,
@@ -144,15 +145,39 @@ export function validateCheckoutPayment(
 
 export interface ScanVerificationResult {
   status: 'allowed' | 'already_used' | 'not_found';
+  kind?: 'ticket' | 'booking';
   ticket?: TicketOrder;
+  booking?: Booking;
   message: string;
+}
+
+/** Extracts normalized pass code from raw manual input or structured QR payload text. */
+export function extractPassCode(rawCode: string): string {
+  const trimmed = rawCode.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { code?: string; ticketCode?: string; id?: string };
+      const candidate = parsed.code || parsed.ticketCode || parsed.id;
+      if (typeof candidate === 'string' && candidate.trim()) {
+        return candidate.trim().toUpperCase();
+      }
+    } catch {
+      // Fall through to plain-text parsing
+    }
+  }
+  const pipeMatch = trimmed.match(/(MM[TB]-[A-Z0-9-]+)/i);
+  if (pipeMatch?.[1]) {
+    return pipeMatch[1].toUpperCase();
+  }
+  return trimmed.toUpperCase();
 }
 
 export function verifyTicketScan(
   rawCode: string,
   tickets: TicketOrder[]
 ): ScanVerificationResult {
-  const normalized = rawCode.trim().toUpperCase();
+  const normalized = extractPassCode(rawCode);
   if (!normalized) {
     return {
       status: 'not_found',
@@ -174,6 +199,7 @@ export function verifyTicketScan(
   if (found.scanned) {
     return {
       status: 'already_used',
+      kind: 'ticket',
       ticket: found,
       message: `Already Used — Checked in at ${found.scannedAt ?? 'earlier today'}.`,
     };
@@ -181,8 +207,66 @@ export function verifyTicketScan(
 
   return {
     status: 'allowed',
+    kind: 'ticket',
     ticket: found,
-    message: 'Entry Allowed — Valid ticket verified for gate admission.',
+    message: 'Entry Allowed — Valid concert ticket verified for gate admission.',
+  };
+}
+
+/** Verifies either a concert ticket (MMT-...) or a service booking pass (MMB-...). */
+export function verifyPassScan(
+  rawCode: string,
+  tickets: TicketOrder[],
+  bookings: Booking[]
+): ScanVerificationResult {
+  const normalized = extractPassCode(rawCode);
+  if (!normalized) {
+    return {
+      status: 'not_found',
+      message: 'Please enter or scan a ticket or booking QR code.',
+    };
+  }
+
+  const foundTicket = tickets.find(
+    (t) => t.ticketCode.toUpperCase() === normalized || t.id.toUpperCase() === normalized
+  );
+  if (foundTicket) {
+    return verifyTicketScan(normalized, tickets);
+  }
+
+  const foundBooking = bookings.find((b) => b.id.toUpperCase() === normalized);
+  if (!foundBooking) {
+    return {
+      status: 'not_found',
+      message: `No valid ticket or event booking pass matches "${normalized}".`,
+    };
+  }
+
+  if (foundBooking.status === 'cancelled') {
+    return {
+      status: 'not_found',
+      kind: 'booking',
+      booking: foundBooking,
+      message: `Booking "${foundBooking.id}" was cancelled and is not valid for check-in.`,
+    };
+  }
+
+  if (foundBooking.checkedIn) {
+    return {
+      status: 'already_used',
+      kind: 'booking',
+      booking: foundBooking,
+      message: `Already Checked In — ${foundBooking.serviceTitle} pass checked in at ${
+        foundBooking.checkedInAt ?? 'earlier today'
+      }.`,
+    };
+  }
+
+  return {
+    status: 'allowed',
+    kind: 'booking',
+    booking: foundBooking,
+    message: `Entry Allowed — Valid ${foundBooking.serviceTitle} booking verified (${foundBooking.city}).`,
   };
 }
 
