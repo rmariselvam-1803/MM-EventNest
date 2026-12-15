@@ -13,6 +13,7 @@ import {
   type AdminAuthRequest,
 } from './server/auth.ts';
 import { EventNestStore } from './server/store.ts';
+import { createSupabaseBackendBridge } from './server/supabaseDb.ts';
 import { resolvePlaceImage } from './server/imageResolver.ts';
 import type { BookingStatus, SeatZone, ServiceId } from './src/types.ts';
 
@@ -39,9 +40,16 @@ function getClientIp(req: Request): string {
 export async function createServerApp(options: ServerOptions = {}): Promise<Express> {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
+  const supabase = options.store ? null : createSupabaseBackendBridge(process.env);
   const store =
     options.store ??
-    new EventNestStore({ dbPath: path.resolve(__dirname, 'server/database.json') });
+    new EventNestStore({
+      dbPath: path.resolve(__dirname, 'server/database.json'),
+      supabase,
+    });
+  if (!options.store) {
+    await store.initFromSupabase();
+  }
   const uploadsDir = path.resolve(__dirname, 'uploads');
   fs.mkdirSync(uploadsDir, { recursive: true });
   const isProd =
@@ -62,7 +70,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   // Health & Public Storefront APIs
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({ ok: true, database: store.getDatabaseStatus() });
   });
 
   app.get('/api/storefront', (_req, res) => {

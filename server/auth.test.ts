@@ -11,6 +11,7 @@ import {
   verifyPassword,
 } from './auth.ts';
 import { EventNestStore } from './store.ts';
+import { createSupabaseBackendBridge } from './supabaseDb.ts';
 import { createServerApp } from '../server.ts';
 
 interface InProcessResponse {
@@ -637,4 +638,55 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
   });
   assert.equal(replayAdminRoute.status, 302);
   assert.equal(replayAdminRoute.headers.location, '/admin/login');
+});
+
+test('EventNestStore integrates with SupabaseBackendBridge for startup hydration and write-through sync', async () => {
+  const unconfigured = createSupabaseBackendBridge({});
+  assert.equal(unconfigured.isConfigured, false);
+  assert.equal(unconfigured.mode, 'local-only');
+
+  const readOnly = createSupabaseBackendBridge({
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+  });
+  assert.equal(readOnly.isConfigured, true);
+  assert.equal(readOnly.canWrite, false);
+  assert.equal(readOnly.mode, 'supabase-read-only');
+
+  const persistedSnapshots: unknown[] = [];
+  const store = new EventNestStore({
+    supabase: {
+      isConfigured: true,
+      canWrite: true,
+      mode: 'supabase-full',
+      url: 'https://brgfghwihbrsbgxpacnf.supabase.co',
+      async loadSnapshot() {
+        return {
+          officeSettings: {
+            officeName: 'MM EventNest Supabase HQ',
+            address: 'Madurai, Tamil Nadu',
+            latitude: 9.9252,
+            longitude: 78.1198,
+            phone: '+91 8270365531',
+            email: 'rmariselvam1803@gmail.com',
+            hours: '9 AM - 8 PM',
+            updatedAt: '2026-12-15T00:00:00.000Z',
+          },
+        };
+      },
+      async persistSnapshot(snapshot) {
+        persistedSnapshots.push(snapshot);
+      },
+      async flush() {},
+    },
+  });
+
+  await store.initFromSupabase();
+  assert.equal(store.getDatabaseStatus().connected, true);
+  assert.equal(store.getDatabaseStatus().mode, 'supabase-full');
+  assert.equal(store.getOfficeSettings().officeName, 'MM EventNest Supabase HQ');
+
+  store.updateServicePlan('wedding', 'wed-basic', { price: 20500 });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(persistedSnapshots.length, 1);
 });

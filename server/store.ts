@@ -33,6 +33,7 @@ import {
 } from '../src/utils/bookingLogic.ts';
 import { DEFAULT_OFFICE_SETTINGS } from '../src/utils/contactInfo.ts';
 import { INITIAL_TRAVEL_DESTINATIONS } from './travelSeed.ts';
+import type { StoreSnapshot, SupabaseBackendBridge } from './supabaseDb.ts';
 
 function cloneData<T>(value: T): T {
   return structuredClone(value);
@@ -202,9 +203,13 @@ export class EventNestStore {
   private officeSettings: OfficeSettings;
   private catalogVersion: number;
   private readonly dbPath: string | null;
+  private readonly supabase: SupabaseBackendBridge | null;
+  private supabaseConnected = false;
+  private supabaseError: string | null = null;
 
-  constructor(options: { dbPath?: string | null } = {}) {
+  constructor(options: { dbPath?: string | null; supabase?: SupabaseBackendBridge | null } = {}) {
     this.dbPath = options.dbPath === undefined ? null : options.dbPath;
+    this.supabase = options.supabase ?? null;
 
     this.catalogVersion = CURRENT_CATALOG_VERSION;
     this.services = cloneData(INITIAL_SERVICES);
@@ -293,26 +298,106 @@ export class EventNestStore {
     }
   }
 
-  private persistToDisk(): void {
+  private buildSnapshot(): StoreSnapshot {
+    return {
+      services: cloneData(this.services),
+      destinations: cloneData(this.destinations),
+      customizations: cloneData(this.customizations),
+      serviceCustomizations: cloneData(this.serviceCustomizations),
+      concerts: cloneData(this.concerts),
+      bookings: cloneData(this.bookings),
+      tickets: cloneData(this.tickets),
+      inquiries: cloneData(this.inquiries),
+      scanLogs: cloneData(this.scanLogs),
+      officeSettings: cloneData(this.officeSettings),
+    };
+  }
+
+  getDatabaseStatus(): {
+    mode: 'supabase-full' | 'supabase-read-only' | 'local-only';
+    connected: boolean;
+    canWrite: boolean;
+    supabaseUrl: string | null;
+    lastError: string | null;
+  } {
+    return {
+      mode: this.supabase?.mode ?? 'local-only',
+      connected: this.supabaseConnected,
+      canWrite: Boolean(this.supabase?.canWrite),
+      supabaseUrl: this.supabase?.url ?? null,
+      lastError: this.supabaseError,
+    };
+  }
+
+  async initFromSupabase(): Promise<void> {
+    if (!this.supabase || !this.supabase.isConfigured) {
+      return;
+    }
+    try {
+      const loaded = await this.supabase.loadSnapshot();
+      if (loaded.services && loaded.services.length > 0) {
+        this.services = loaded.services.map((svc) => ({
+          ...svc,
+          plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : []),
+        }));
+      }
+      if (loaded.destinations && loaded.destinations.length > 0) {
+        this.destinations = deduplicateDestinations(loaded.destinations);
+      }
+      if (loaded.concerts) {
+        this.concerts = loaded.concerts;
+      }
+      if (loaded.officeSettings) {
+        this.officeSettings = loaded.officeSettings;
+      }
+      if (this.supabase.canWrite) {
+        if (loaded.bookings) this.bookings = loaded.bookings;
+        if (loaded.tickets) this.tickets = loaded.tickets;
+        if (loaded.inquiries) this.inquiries = loaded.inquiries;
+        if (loaded.customizations) this.customizations = loaded.customizations;
+        if (loaded.serviceCustomizations) {
+          this.serviceCustomizations = loaded.serviceCustomizations;
+        }
+        if (loaded.scanLogs) this.scanLogs = loaded.scanLogs;
+      }
+      this.syncTravelServiceSummary();
+      this.supabaseConnected = true;
+      this.supabaseError = null;
+      this.writeDiskOnly();
+    } catch (err) {
+      this.supabaseConnected = false;
+      this.supabaseError = err instanceof Error ? err.message : 'Unable to connect to Supabase.';
+      console.error('Supabase initial sync warning:', this.supabaseError);
+    }
+  }
+
+  private writeDiskOnly(): void {
     if (!this.dbPath) return;
     try {
       fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
       const payload: PersistedDatabase = {
         catalogVersion: this.catalogVersion,
-        services: this.services,
-        destinations: this.destinations,
-        customizations: this.customizations,
-        serviceCustomizations: this.serviceCustomizations,
-        concerts: this.concerts,
-        bookings: this.bookings,
-        tickets: this.tickets,
-        inquiries: this.inquiries,
-        scanLogs: this.scanLogs,
-        officeSettings: this.officeSettings,
+        ...this.buildSnapshot(),
       };
       fs.writeFileSync(this.dbPath, JSON.stringify(payload, null, 2), 'utf8');
     } catch {
       // Ignore write failures in read-only test contexts
+    }
+  }
+
+  private persistToDisk(): void {
+    this.writeDiskOnly();
+    if (this.supabase?.canWrite) {
+      void this.supabase
+        .persistSnapshot(this.buildSnapshot())
+        .then(() => {
+          this.supabaseConnected = true;
+          this.supabaseError = null;
+        })
+        .catch((err) => {
+          this.supabaseError = err instanceof Error ? err.message : 'Supabase write sync failed.';
+          console.error('Supabase background sync error:', this.supabaseError);
+        });
     }
   }
 
