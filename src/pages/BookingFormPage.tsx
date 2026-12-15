@@ -4,10 +4,14 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  Download,
   MapPin,
+  QrCode,
   ShieldCheck,
   Users,
 } from 'lucide-react';
+import { QRCodeGraphic, downloadQRCodePng } from '../components/QRCodeGraphic';
+import { VenueMapModal } from '../components/VenueMapModal';
 import type {
   Booking,
   BookingDraft,
@@ -215,6 +219,9 @@ export function BookingFormPage({
     setConfirmedBooking(newBooking);
   };
 
+  const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
+  const [showSuccessMap, setShowSuccessMap] = useState(false);
+
   // Success Screen
   if (confirmedBooking) {
     return (
@@ -230,40 +237,71 @@ export function BookingFormPage({
               Your Celebration Date is Reserved
             </h1>
             <p className="text-sm text-[#64748B] mt-2">
-              Reference <strong className="text-[#1E1B4B] tabular-nums">{confirmedBooking.id}</strong> ·
-              Our production director will reach out within 2 hours.
+              Pass Reference{' '}
+              <strong className="text-[#1E1B4B] font-mono tabular-nums">{confirmedBooking.id}</strong>{' '}
+              · Present this QR pass at check-in or venue coordination.
             </p>
           </div>
 
-          <div className="bg-[#FAF8F5] rounded-2xl p-6 text-left space-y-3 text-sm">
-            <div className="flex justify-between gap-4">
-              <span className="text-[#64748B]">Service &amp; Plan</span>
-              <span className="font-semibold text-[#1E1B4B] text-right">
-                {confirmedBooking.serviceTitle} — {confirmedBooking.planName}
+          <div className="flex flex-col sm:flex-row items-center gap-6 rounded-2xl bg-[#FAF8F5] border border-[#1E1B4B]/10 p-6 text-left">
+            <div className="flex flex-col items-center shrink-0">
+              <QRCodeGraphic value={confirmedBooking.id} size={136} className="shadow-sm" />
+              <span className="mt-2 font-mono text-xs font-bold text-[#1E1B4B] inline-flex items-center gap-1">
+                <QrCode className="w-3.5 h-3.5 text-[#4C1D95]" />
+                {confirmedBooking.id}
               </span>
             </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-[#64748B]">Event Date &amp; Location</span>
-              <span className="font-medium text-[#1E1B4B] text-right">
-                {formatDisplayDate(confirmedBooking.eventDate)} · {confirmedBooking.venue},{' '}
-                {confirmedBooking.city}
-              </span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-[#64748B]">Customer</span>
-              <span className="font-medium text-[#1E1B4B]">{confirmedBooking.customerName}</span>
-            </div>
-            <div className="pt-3 border-t border-[#1E1B4B]/10 flex justify-between gap-4">
-              <span className="text-[#64748B]">Package Total</span>
-              <span className="font-semibold text-[#1E1B4B] tabular-nums">
-                {formatINR(confirmedBooking.totalAmount)}
-              </span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="font-semibold text-[#16A34A]">30% Advance Recorded</span>
-              <span className="font-bold text-[#16A34A] tabular-nums">
-                {formatINR(confirmedBooking.advanceAmount)}
-              </span>
+
+            <div className="flex-1 w-full space-y-2.5 text-sm">
+              <div className="flex justify-between gap-4">
+                <span className="text-[#64748B]">Service &amp; Plan</span>
+                <span className="font-semibold text-[#1E1B4B] text-right">
+                  {confirmedBooking.serviceTitle} — {confirmedBooking.planName}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[#64748B]">Event Date &amp; Location</span>
+                <span className="font-medium text-[#1E1B4B] text-right">
+                  {formatDisplayDate(confirmedBooking.eventDate)} · {confirmedBooking.venue},{' '}
+                  {confirmedBooking.city}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[#64748B]">Customer</span>
+                <span className="font-medium text-[#1E1B4B]">{confirmedBooking.customerName}</span>
+              </div>
+              <div className="pt-2 border-t border-[#1E1B4B]/10 flex justify-between gap-4">
+                <span className="text-[#64748B]">Package Total</span>
+                <span className="font-semibold text-[#1E1B4B] tabular-nums">
+                  {formatINR(confirmedBooking.totalAmount)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="font-semibold text-[#16A34A]">30% Advance Recorded</span>
+                <span className="font-bold text-[#16A34A] tabular-nums">
+                  {formatINR(confirmedBooking.advanceAmount)}
+                </span>
+              </div>
+              <div className="pt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadQRCodePng(confirmedBooking.id, `${confirmedBooking.id}.png`)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#1E1B4B]/15 px-3 py-1.5 text-xs font-semibold text-[#1E1B4B] hover:border-[#4C1D95] hover:text-[#4C1D95] transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download QR Pass
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSuccessMap(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#1E1B4B]/15 px-3 py-1.5 text-xs font-semibold text-[#4C1D95] hover:bg-[#4C1D95] hover:text-white transition-colors"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  View Venue Map
+                </button>
+              </div>
             </div>
           </div>
 
@@ -284,6 +322,14 @@ export function BookingFormPage({
             </button>
           </div>
         </div>
+
+        <VenueMapModal
+          isOpen={showSuccessMap}
+          title={confirmedBooking.venue}
+          subtitle={`${confirmedBooking.serviceTitle} • ${confirmedBooking.city}`}
+          query={`${confirmedBooking.venue}, ${confirmedBooking.city}`}
+          onClose={() => setShowSuccessMap(false)}
+        />
       </div>
     );
   }

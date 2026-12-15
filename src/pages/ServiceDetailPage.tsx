@@ -23,6 +23,7 @@ import { formatINR } from '../utils/format';
 import { SmartImage } from '../components/SmartImage';
 import { ServiceIcon } from '../components/ServiceIcon';
 import { TravelCustomizerModal } from '../components/TravelCustomizerModal';
+import { VenueMapModal } from '../components/VenueMapModal';
 
 interface ServiceDetailPageProps {
   service: ServiceItem;
@@ -59,6 +60,7 @@ export function ServiceDetailPage({
     destinationId: string;
     packageId: string;
   } | null>(null);
+  const [mapDestination, setMapDestination] = useState<TravelDestination | null>(null);
 
   const regions = ['All', ...Array.from(new Set(destinations.map((d) => d.region)))];
   const filteredDestinations = destinations.filter((dest) => {
@@ -256,26 +258,38 @@ export function ServiceDetailPage({
                           </p>
                         </div>
 
-                        {onSubmitTravelCustomization && dest.packages.length > 0 && (
+                        {dest.packages.length > 0 && (
                           <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                            <span className="text-xs text-[#64748B]">
-                              {dest.packages.length} curated tiers · 30% booking advance
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCustomizerTarget({
-                                  destinationId: dest.id,
-                                  packageId:
-                                    dest.packages.find((p) => p.isPopular)?.id ||
-                                    dest.packages[0].id,
-                                })
-                              }
-                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4C1D95] hover:text-[#1E1B4B]"
-                            >
-                              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                              Customize {dest.name} Trip →
-                            </button>
+                            <div className="flex flex-wrap items-center gap-3">
+                              <span className="text-xs text-[#64748B]">
+                                {dest.packages.length} curated tiers · 30% booking advance
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setMapDestination(dest)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#4C1D95] underline hover:text-[#1E1B4B]"
+                              >
+                                <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                                View Location Map
+                              </button>
+                            </div>
+                            {onSubmitTravelCustomization && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCustomizerTarget({
+                                    destinationId: dest.id,
+                                    packageId:
+                                      dest.packages.find((p) => p.isPopular)?.id ||
+                                      dest.packages[0].id,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4C1D95] hover:text-[#1E1B4B]"
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                                Customize {dest.name} Trip →
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -587,6 +601,18 @@ export function ServiceDetailPage({
           onSubmitCustomization={onSubmitTravelCustomization}
         />
       )}
+
+      <VenueMapModal
+        isOpen={Boolean(mapDestination)}
+        title={mapDestination?.name || 'Travel Destination'}
+        subtitle={
+          mapDestination ? `${mapDestination.region} · ${mapDestination.duration}` : undefined
+        }
+        query={
+          mapDestination ? `${mapDestination.name}, ${mapDestination.region}, India` : ''
+        }
+        onClose={() => setMapDestination(null)}
+      />
     </div>
   );
 }

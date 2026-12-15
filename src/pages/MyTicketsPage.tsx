@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Calendar, Clock, Copy, MapPin, Ticket, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { Calendar, Clock, Copy, Download, MapPin, Ticket, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import type { RoutePage, TicketOrder } from '../types';
 import { formatDisplayDate, formatINR } from '../utils/format';
-import { QRCodeGraphic } from '../components/QRCodeGraphic';
+import { QRCodeGraphic, downloadQRCodePng } from '../components/QRCodeGraphic';
 import { SmartImage } from '../components/SmartImage';
+import { VenueMapModal } from '../components/VenueMapModal';
 
 interface MyTicketsPageProps {
   tickets: TicketOrder[];
@@ -13,6 +14,7 @@ interface MyTicketsPageProps {
 
 export function MyTicketsPage({ tickets, onNavigate, onCopyCode }: MyTicketsPageProps) {
   const [inspectTicket, setInspectTicket] = useState<TicketOrder | null>(null);
+  const [mapTicket, setMapTicket] = useState<TicketOrder | null>(null);
 
   return (
     <div className="bg-[#FAF8F5] min-h-screen pb-20">
@@ -107,9 +109,18 @@ export function MyTicketsPage({ tickets, onNavigate, onCopyCode }: MyTicketsPage
                       <Clock className="w-4 h-4 text-[#4C1D95]" aria-hidden="true" />
                       {ticket.concertTime}
                     </span>
-                    <span className="inline-flex items-center gap-1.5 sm:col-span-2">
-                      <MapPin className="w-4 h-4 text-[#4C1D95]" aria-hidden="true" />
-                      {ticket.venue}, {ticket.city}
+                    <span className="inline-flex flex-wrap items-center gap-2 sm:col-span-2">
+                      <MapPin className="w-4 h-4 text-[#4C1D95] shrink-0" aria-hidden="true" />
+                      <span>
+                        {ticket.venue}, {ticket.city}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setMapTicket(ticket)}
+                        className="text-[11px] font-semibold text-[#4C1D95] underline hover:text-[#1E1B4B]"
+                      >
+                        View Map
+                      </button>
                     </span>
                   </div>
                 </div>
@@ -142,14 +153,24 @@ export function MyTicketsPage({ tickets, onNavigate, onCopyCode }: MyTicketsPage
                     {ticket.ticketCode}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onCopyCode(ticket.ticketCode)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4C1D95] hover:text-[#1E1B4B]"
-                >
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                  Copy Code
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onCopyCode(ticket.ticketCode)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4C1D95] hover:text-[#1E1B4B]"
+                  >
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void downloadQRCodePng(ticket.ticketCode, `${ticket.ticketCode}.png`)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#1E1B4B] hover:text-[#4C1D95]"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    Save QR
+                  </button>
+                </div>
               </div>
             </article>
           ))
@@ -203,17 +224,37 @@ export function MyTicketsPage({ tickets, onNavigate, onCopyCode }: MyTicketsPage
                   <span className="font-medium text-[#1E1B4B]">{inspectTicket.venue}</span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setInspectTicket(null)}
-                className="w-full btn-gold py-3 rounded-xl text-sm font-semibold"
-              >
-                Done
-              </button>
+              <div className="w-full flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadQRCodePng(inspectTicket.ticketCode, `${inspectTicket.ticketCode}.png`)
+                  }
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1E1B4B]/15 bg-[#FAF8F5] py-3 text-xs font-semibold text-[#1E1B4B] hover:border-[#4C1D95]"
+                >
+                  <Download className="w-4 h-4" />
+                  Download PNG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectTicket(null)}
+                  className="flex-1 btn-gold py-3 rounded-xl text-xs font-semibold"
+                >
+                  Done
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
+
+      <VenueMapModal
+        isOpen={Boolean(mapTicket)}
+        title={mapTicket?.venue || 'Concert Venue'}
+        subtitle={mapTicket ? `${mapTicket.concertTitle} • ${mapTicket.city}` : undefined}
+        query={mapTicket ? `${mapTicket.venue}, ${mapTicket.city}` : ''}
+        onClose={() => setMapTicket(null)}
+      />
     </div>
   );
 }

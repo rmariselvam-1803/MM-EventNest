@@ -3,6 +3,7 @@ import { Calendar, Clock, MapPin, Search, Ticket, ArrowRight } from 'lucide-reac
 import type { ConcertEvent } from '../types';
 import { formatDisplayDate, formatINR } from '../utils/format';
 import { SmartImage } from '../components/SmartImage';
+import { VenueMapModal } from '../components/VenueMapModal';
 
 interface ConcertsPageProps {
   concerts: ConcertEvent[];
@@ -12,6 +13,7 @@ interface ConcertsPageProps {
 export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
   const [cityFilter, setCityFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [mapConcert, setMapConcert] = useState<ConcertEvent | null>(null);
 
   const cities = ['All', ...Array.from(new Set(concerts.map((c) => c.city)))];
 
@@ -148,9 +150,18 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
                           <Clock className="w-4 h-4 text-[#4C1D95]" aria-hidden="true" />
                           {concert.time}
                         </span>
-                        <span className="inline-flex items-center gap-1.5 sm:col-span-2">
-                          <MapPin className="w-4 h-4 text-[#4C1D95]" aria-hidden="true" />
-                          {concert.venue}, {concert.city}
+                        <span className="inline-flex flex-wrap items-center gap-2 sm:col-span-2">
+                          <MapPin className="w-4 h-4 text-[#4C1D95] shrink-0" aria-hidden="true" />
+                          <span>
+                            {concert.venue}, {concert.city}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setMapConcert(concert)}
+                            className="text-[11px] font-semibold text-[#4C1D95] underline hover:text-[#1E1B4B]"
+                          >
+                            View Venue Map
+                          </button>
                         </span>
                       </div>
 
@@ -184,6 +195,14 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
           </div>
         )}
       </section>
+
+      <VenueMapModal
+        isOpen={Boolean(mapConcert)}
+        title={mapConcert?.venue || 'Concert Venue'}
+        subtitle={mapConcert ? `${mapConcert.title} • ${mapConcert.city}` : undefined}
+        query={mapConcert ? `${mapConcert.venue}, ${mapConcert.city}` : ''}
+        onClose={() => setMapConcert(null)}
+      />
     </div>
   );
 }

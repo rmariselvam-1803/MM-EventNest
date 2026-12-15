@@ -9,6 +9,7 @@ import type {
   BookingStatus,
   ConcertEvent,
   ContactInquiry,
+  OfficeSettings,
   RoutePage,
   ScanLogEntry,
   SeatZone,
@@ -55,16 +56,13 @@ import {
   updateAdminDestination,
   updateAdminDestinationPackage,
   updateAdminInquiryStatus,
+  updateAdminOfficeSettings,
   updateAdminServicePlan,
   uploadTravelDestinationImage,
   verifyAdminTicket,
 } from './utils/adminApi';
 import { getPageFromPathname, getPathForPage, normalizePathname } from './utils/routing';
-import {
-  DEFAULT_OFFICE_LOCATION,
-  reverseGeocodeCoordinates,
-  type OfficeLocation,
-} from './utils/contactInfo';
+import { DEFAULT_OFFICE_SETTINGS } from './utils/contactInfo';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
@@ -125,56 +123,7 @@ export default function App() {
   });
   const [selectedConcertId, setSelectedConcertId] = useState<string>('');
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
-  const [officeLocation, setOfficeLocation] = useState<OfficeLocation>(DEFAULT_OFFICE_LOCATION);
-  const [locationStatus, setLocationStatus] = useState<'idle' | 'locating' | 'live' | 'error'>('idle');
-  const [locationError, setLocationError] = useState('');
-
-  const detectLiveLocation = useCallback(() => {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      setLocationStatus('error');
-      setLocationError('Live location is not supported by this browser.');
-      return;
-    }
-
-    setLocationStatus('locating');
-    setLocationError('');
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        const resolvedAddress = await reverseGeocodeCoordinates(latitude, longitude);
-        setOfficeLocation({
-          label: 'MM EventNest Office (Live Location)',
-          address: resolvedAddress,
-          latitude,
-          longitude,
-          isLive: true,
-        });
-        setLocationStatus('live');
-        setLocationError('');
-      },
-      (err) => {
-        setLocationStatus('error');
-        if (err.code === err.PERMISSION_DENIED) {
-          setLocationError('Location permission denied — showing default office location.');
-        } else {
-          setLocationError('Unable to detect live location — showing default office location.');
-        }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
-  }, []);
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return;
-    navigator.permissions
-      .query({ name: 'geolocation' })
-      .then((perm) => {
-        if (perm.state === 'granted') {
-          detectLiveLocation();
-        }
-      })
-      .catch(() => {});
-  }, [detectLiveLocation]);
+  const [officeSettings, setOfficeSettings] = useState<OfficeSettings>(DEFAULT_OFFICE_SETTINGS);
 
   const addToast = useCallback(
     (type: ToastMessage['type'], title: string, description?: string) => {
@@ -214,6 +163,9 @@ export default function App() {
       setTickets(data.tickets);
       setInquiries(data.inquiries ?? []);
       setScanLogs(data.scanLogs);
+      if (data.officeSettings) {
+        setOfficeSettings(data.officeSettings);
+      }
       setAdminDashboardLoaded(true);
       return true;
     } catch (err) {
@@ -288,15 +240,29 @@ export default function App() {
         setConcerts(data.concerts);
         setBookings(data.bookings);
         setTickets(data.tickets);
+        if (data.officeSettings) {
+          setOfficeSettings(data.officeSettings);
+        }
       }
     } catch {
       // Fallback smoothly if offline or static hosting
     }
   }, []);
 
-  // Sync storefront state from backend on initial mount
+  // Sync storefront state from backend on mount and whenever returning to a public tab
   useEffect(() => {
     void refreshStorefront();
+    const handleSyncOnFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshStorefront();
+      }
+    };
+    window.addEventListener('focus', handleSyncOnFocus);
+    document.addEventListener('visibilitychange', handleSyncOnFocus);
+    return () => {
+      window.removeEventListener('focus', handleSyncOnFocus);
+      document.removeEventListener('visibilitychange', handleSyncOnFocus);
+    };
   }, [refreshStorefront]);
 
   // Verify admin session whenever visiting /admin or /admin/login
@@ -792,25 +758,49 @@ export default function App() {
     }
   };
 
+  const handleSaveOffice = async (updates: Partial<OfficeSettings>) => {
+    try {
+      const { officeSettings: saved } = await updateAdminOfficeSettings(updates);
+      setOfficeSettings(saved);
+      addToast(
+        'success',
+        'Office Location Saved',
+        `Updated public studio location to ${saved.address}.`
+      );
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Save Office Location');
+      throw err;
+    }
+  };
+
   const handleVerifyTicket = async (rawCode: string): Promise<ScanVerificationResult> => {
     try {
       const data = await verifyAdminTicket(rawCode);
       setTickets(data.tickets);
+      if (Array.isArray(data.bookings)) {
+        setBookings(data.bookings);
+      }
       setScanLogs(data.scanLogs);
 
       if (data.result.status === 'allowed' && data.result.ticket) {
         addToast('success', 'Entry Allowed', `${data.result.ticket.holderName} checked in.`);
+      } else if (data.result.status === 'allowed' && data.result.booking) {
+        addToast(
+          'success',
+          'Booking Pass Verified',
+          `${data.result.booking.customerName} (${data.result.booking.serviceTitle}) checked in.`
+        );
       } else if (data.result.status === 'already_used') {
-        addToast('error', 'Already Used', `Ticket ${rawCode.toUpperCase()} was scanned previously.`);
+        addToast('error', 'Already Used', `Pass ${rawCode.toUpperCase()} was checked in previously.`);
       } else {
-        addToast('warning', 'Invalid Ticket', 'No matching concert pass found.');
+        addToast('warning', 'Invalid Pass', 'No matching concert ticket or event booking found.');
       }
       return data.result;
     } catch (err) {
-      handleAdminApiError(err, 'Ticket Verification Failed');
+      handleAdminApiError(err, 'Pass Verification Failed');
       return {
         status: 'not_found',
-        message: 'Unable to verify ticket with backend server.',
+        message: 'Unable to verify pass with backend server.',
       };
     }
   };
@@ -891,7 +881,9 @@ export default function App() {
             tickets={tickets}
             inquiries={inquiries}
             scanLogs={scanLogs}
+            officeSettings={officeSettings}
             adminUsername={adminAuth.username}
+            onSaveOffice={handleSaveOffice}
             onUpdateBookingStatus={handleUpdateBookingStatus}
             onDeleteBooking={handleDeleteBooking}
             onAddServicePlan={handleAddServicePlan}
@@ -1076,10 +1068,7 @@ export default function App() {
 
             {currentPage === 'contact' && (
               <ContactPage
-                officeLocation={officeLocation}
-                locationStatus={locationStatus}
-                locationError={locationError}
-                onDetectLiveLocation={detectLiveLocation}
+                officeSettings={officeSettings}
                 onSendInquiry={handleSendContactInquiry}
               />
             )}
@@ -1090,7 +1079,7 @@ export default function App() {
       <Footer
         onNavigate={(page) => navigateTo(page)}
         onSelectService={handleSelectService}
-        officeLocation={officeLocation}
+        officeSettings={officeSettings}
       />
 
       <FloatingWhatsApp
