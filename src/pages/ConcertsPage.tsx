@@ -7,10 +7,17 @@ import { VenueMapModal } from '../components/VenueMapModal';
 
 interface ConcertsPageProps {
   concerts: ConcertEvent[];
+  ticketsCount?: number;
   onSelectConcert: (concertId: string) => void;
+  onOpenMyTickets?: () => void;
 }
 
-export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
+export function ConcertsPage({
+  concerts,
+  ticketsCount = 0,
+  onSelectConcert,
+  onOpenMyTickets,
+}: ConcertsPageProps) {
   const [genreFilter, setGenreFilter] = useState('All');
   const [cityFilter, setCityFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -37,14 +44,33 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
     <div className="bg-[#FAF8F5] min-h-screen pb-20">
       <section className="hero-gradient text-white py-16 sm:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <p className="text-sm font-semibold text-[#F5B841]">Live Arena Experiences</p>
-          <h1 className="font-serif text-4xl sm:text-5xl font-bold mt-2 max-w-3xl">
-            Upcoming Music Concerts &amp; Reserved Seating
-          </h1>
-          <p className="text-base text-white/80 mt-4 max-w-2xl leading-relaxed">
-            Pick your exact seats in our VIP Front Stage, Gold Enclosure, or Regular Gallery zones
-            with instant digital QR passes.
-          </p>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-[#F5B841]">Live Arena Experiences</p>
+              <h1 className="font-serif text-4xl sm:text-5xl font-bold mt-2 max-w-3xl">
+                Upcoming Music Concerts &amp; Reserved Seating
+              </h1>
+              <p className="text-base text-white/80 mt-4 max-w-2xl leading-relaxed">
+                Pick your exact seats in our VIP Front Stage, Gold Enclosure, or Regular Gallery zones
+                with instant digital QR passes.
+              </p>
+            </div>
+            {onOpenMyTickets && (
+              <button
+                type="button"
+                onClick={onOpenMyTickets}
+                className="btn-gold px-5 py-3 rounded-xl text-sm font-semibold inline-flex items-center gap-2 self-start sm:self-auto whitespace-nowrap shadow-lg"
+              >
+                <Ticket className="w-4 h-4" aria-hidden="true" />
+                My Tickets
+                {ticketsCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#1E1B4B] text-[#F5B841] text-xs font-bold tabular-nums">
+                    {ticketsCount}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
 
           <div className="mt-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-3">

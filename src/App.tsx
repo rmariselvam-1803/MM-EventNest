@@ -1365,7 +1365,9 @@ export default function App() {
             {currentPage === 'concerts' && (
               <ConcertsPage
                 concerts={concerts}
+                ticketsCount={tickets.length}
                 onSelectConcert={handleSelectConcert}
+                onOpenMyTickets={() => navigateTo('my-tickets')}
               />
             )}
 
@@ -1382,7 +1384,9 @@ export default function App() {
               ) : (
                 <ConcertsPage
                   concerts={concerts}
+                  ticketsCount={tickets.length}
                   onSelectConcert={handleSelectConcert}
+                  onOpenMyTickets={() => navigateTo('my-tickets')}
                 />
               ))}
 
@@ -1397,7 +1401,9 @@ export default function App() {
               ) : (
                 <ConcertsPage
                   concerts={concerts}
+                  ticketsCount={tickets.length}
                   onSelectConcert={handleSelectConcert}
+                  onOpenMyTickets={() => navigateTo('my-tickets')}
                 />
               ))}
 

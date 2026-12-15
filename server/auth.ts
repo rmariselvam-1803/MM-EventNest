@@ -265,6 +265,11 @@ export class AdminAuthManager {
   }
 
   getSessionFromRequest(req: Request): AdminSession | null {
+    const headerToken = req.headers['x-admin-token'];
+    if (typeof headerToken === 'string' && headerToken.trim()) {
+      const fromHeader = this.verifySessionToken(headerToken.trim());
+      if (fromHeader) return fromHeader;
+    }
     const cookies = parseCookies(req.headers.cookie);
     return this.verifySessionToken(cookies[SESSION_COOKIE_NAME]);
   }
@@ -388,6 +393,11 @@ export class CustomerAuthManager {
   }
 
   getSessionFromRequest(req: Request): CustomerSession | null {
+    const headerToken = req.headers['x-customer-token'];
+    if (typeof headerToken === 'string' && headerToken.trim()) {
+      const fromHeader = this.verifySessionToken(headerToken.trim());
+      if (fromHeader) return fromHeader;
+    }
     const cookies = parseCookies(req.headers.cookie);
     return this.verifySessionToken(cookies[CUSTOMER_SESSION_COOKIE_NAME]);
   }

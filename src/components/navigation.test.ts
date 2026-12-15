@@ -40,7 +40,6 @@ test('Navbar renders Home first, keeps customer nav order, and has zero Admin bu
     'About',
     'Concerts',
     'My Bookings (5)',
-    'My Tickets (2)',
     'Services',
     'Contact',
   ]);
@@ -154,11 +153,14 @@ test('ConcertsPage renders All filter tabs and Book Tickets CTA button', () => {
         },
       ],
       onSelectConcert: () => {},
+      ticketsCount: 2,
+      onOpenMyTickets: () => {},
     })
   );
   assert.ok(html.includes('>All<'));
   assert.ok(html.includes('Classical Fusion'));
   assert.ok(html.includes('Book Tickets (From'));
+  assert.ok(html.includes('My Tickets'));
 });
 
 test('BookingFormPage lists searchable cities from database and renders empty MyTickets sign-in guard cleanly', () => {

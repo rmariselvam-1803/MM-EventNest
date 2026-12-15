@@ -138,7 +138,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     }
     const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
-    res.status(201).json({ authenticated: true, user: result.user });
+    res.status(201).json({ authenticated: true, user: result.user, token });
   });
 
   app.post('/api/auth/login', verifySameOrigin, (req, res) => {
@@ -150,7 +150,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     }
     const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
-    res.json({ authenticated: true, user: result.user });
+    res.json({ authenticated: true, user: result.user, token });
   });
 
   app.post('/api/auth/logout', verifySameOrigin, (req, res) => {
@@ -310,7 +310,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     auth.clearLoginFailures(clientIp);
     const { token } = auth.createSession(check.username);
     auth.setSessionCookie(res, token, req);
-    res.json({ authenticated: true, username: check.username });
+    res.json({ authenticated: true, username: check.username, token });
   });
 
   app.post('/api/admin/logout', verifySameOrigin, (req, res) => {

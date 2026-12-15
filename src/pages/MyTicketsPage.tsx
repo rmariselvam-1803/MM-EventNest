@@ -28,13 +28,22 @@ export function MyTicketsPage({ tickets, currentUser = null, onNavigate, onCopyC
               Present the QR code at the venue gate for express check-in.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('concerts')}
-            className="btn-gold px-6 py-3 rounded-xl text-sm font-semibold whitespace-nowrap self-start sm:self-auto"
-          >
-            Book Another Concert
-          </button>
+          <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => onNavigate('concerts')}
+              className="px-5 py-3 rounded-xl border border-white/25 text-white text-sm font-semibold hover:bg-white/10 transition-colors whitespace-nowrap"
+            >
+              ← Upcoming Concerts
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('concerts')}
+              className="btn-gold px-6 py-3 rounded-xl text-sm font-semibold whitespace-nowrap"
+            >
+              Book Another Concert
+            </button>
+          </div>
         </div>
       </section>
 
