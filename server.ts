@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   AdminAuthManager,
+  CustomerAuthManager,
   SESSION_COOKIE_NAME,
   loadAdminAuthConfig,
   parseCookies,
@@ -31,6 +32,7 @@ export interface ServerOptions {
 export async function createServerApp(options: ServerOptions = {}): Promise<Express> {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
+  const customerAuth = new CustomerAuthManager(process.env.ADMIN_SESSION_SECRET);
   const supabase = options.store ? null : createSupabaseBackendBridge(process.env);
   const store =
     options.store ??
@@ -74,8 +76,112 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.json({ officeSettings: store.getOfficeSettings() });
   });
 
-  app.post('/api/bookings', (req, res) => {
-    const result = store.addBooking(req.body);
+  // Real-time Server-Sent Events stream notifying open storefront/admin clients of DB changes
+  app.get('/api/events', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const sendEvent = (type: string) => {
+      res.write(`data: ${JSON.stringify({ type, ts: Date.now() })}\n\n`);
+    };
+
+    sendEvent('connected');
+    const unsubscribe = store.subscribe(() => sendEvent('store-updated'));
+    const heartbeat = setInterval(() => {
+      res.write(': heartbeat\n\n');
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
+  });
+
+  // Customer Authentication APIs
+  app.get('/api/auth/session', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const session = customerAuth.getSessionFromRequest(req);
+    if (!session) {
+      res.json({ authenticated: false });
+      return;
+    }
+    const existing = store.getCustomerById(session.id);
+    const user = existing ?? {
+      id: session.id,
+      name: session.name,
+      email: session.email,
+      createdAt: '',
+    };
+    res.json({ authenticated: true, user });
+  });
+
+  app.post('/api/auth/signup', verifySameOrigin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const outcome = store.registerCustomer({
+      name: String(req.body?.name || ''),
+      email: String(req.body?.email || ''),
+      password: String(req.body?.password || ''),
+      phone: typeof req.body?.phone === 'string' ? req.body.phone : '',
+    });
+    if (!outcome.ok) {
+      res.status(outcome.statusCode).json({ error: outcome.error });
+      return;
+    }
+    const token = customerAuth.createToken(outcome.user);
+    customerAuth.setSessionCookie(res, token, req);
+    res.status(201).json({ authenticated: true, user: outcome.user });
+  });
+
+  app.post('/api/auth/login', verifySameOrigin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const outcome = store.authenticateCustomer({
+      email: String(req.body?.email || ''),
+      password: String(req.body?.password || ''),
+    });
+    if (!outcome.ok) {
+      res.status(401).json({ error: outcome.error });
+      return;
+    }
+    const token = customerAuth.createToken(outcome.user);
+    customerAuth.setSessionCookie(res, token, req);
+    res.json({ authenticated: true, user: outcome.user });
+  });
+
+  app.post('/api/auth/logout', verifySameOrigin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    customerAuth.clearSessionCookie(res, req);
+    res.json({ authenticated: false });
+  });
+
+  app.get('/api/my-tickets', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const session = customerAuth.getSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Please sign in to view your purchased tickets.' });
+      return;
+    }
+    res.json({ tickets: store.getTicketsForUser(session.id, session.email) });
+  });
+
+  app.get('/api/my-bookings', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const session = customerAuth.getSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Please sign in to view your event bookings.' });
+      return;
+    }
+    res.json({ bookings: store.getBookingsForUser(session.id, session.email) });
+  });
+
+  app.post('/api/bookings', verifySameOrigin, (req, res) => {
+    const session = customerAuth.getSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Please sign in or create an account to confirm your booking.' });
+      return;
+    }
+    const result = store.addBooking(req.body, { id: session.id, email: session.email });
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
@@ -83,8 +189,16 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.status(201).json({ booking: result.booking });
   });
 
-  app.post('/api/bookings/:id/cancel', (req, res) => {
-    const result = store.cancelCustomerBooking(req.params.id);
+  app.post('/api/bookings/:id/cancel', verifySameOrigin, (req, res) => {
+    const session = customerAuth.getSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Please sign in to manage your booking.' });
+      return;
+    }
+    const result = store.cancelCustomerBooking(req.params.id, {
+      id: session.id,
+      email: session.email,
+    });
     if (!result.ok) {
       res.status(result.statusCode).json({ error: result.error });
       return;
@@ -92,8 +206,13 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.json({ booking: result.booking });
   });
 
-  app.post('/api/tickets', (req, res) => {
-    const result = store.addTicketOrder(req.body);
+  app.post('/api/tickets', verifySameOrigin, (req, res) => {
+    const session = customerAuth.getSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Please sign in or create an account to book concert tickets.' });
+      return;
+    }
+    const result = store.addTicketOrder(req.body, { id: session.id, email: session.email });
     if (!result.ok) {
       res.status(result.statusCode).json({ error: result.error });
       return;

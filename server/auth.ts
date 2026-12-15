@@ -329,3 +329,111 @@ export function verifySameOrigin(req: Request, res: Response, next: NextFunction
 
   next();
 }
+
+export const CUSTOMER_COOKIE_NAME = 'mm_customer_sid';
+export const CUSTOMER_SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+
+export interface CustomerSessionPayload {
+  id: string;
+  name: string;
+  email: string;
+  exp: number;
+}
+
+export class CustomerAuthManager {
+  private readonly secret: string;
+
+  constructor(secret?: string) {
+    const cleaned = (secret ?? '').trim();
+    this.secret = cleaned.length >= 16 ? cleaned : crypto.randomBytes(32).toString('hex');
+  }
+
+  private sign(encodedPayload: string): string {
+    return crypto.createHmac('sha256', this.secret).update(encodedPayload).digest('base64url');
+  }
+
+  createToken(user: { id: string; name: string; email: string }, now = Date.now()): string {
+    const payload: CustomerSessionPayload = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      exp: now + CUSTOMER_SESSION_TTL_MS,
+    };
+    const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    return `${encoded}.${this.sign(encoded)}`;
+  }
+
+  verifyToken(token: string | undefined, now = Date.now()): CustomerSessionPayload | null {
+    if (!token) return null;
+    const dotIndex = token.indexOf('.');
+    if (dotIndex <= 0) return null;
+    const encoded = token.slice(0, dotIndex);
+    const sig = token.slice(dotIndex + 1);
+    if (!encoded || !sig) return null;
+
+    const expectedSig = this.sign(encoded);
+    const bufA = Buffer.from(sig, 'utf8');
+    const bufB = Buffer.from(expectedSig, 'utf8');
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      return null;
+    }
+
+    try {
+      const parsed = JSON.parse(
+        Buffer.from(encoded, 'base64url').toString('utf8')
+      ) as Partial<CustomerSessionPayload>;
+      if (
+        !parsed.id ||
+        !parsed.email ||
+        !parsed.name ||
+        typeof parsed.exp !== 'number' ||
+        parsed.exp <= now
+      ) {
+        return null;
+      }
+      return {
+        id: parsed.id,
+        name: parsed.name,
+        email: parsed.email,
+        exp: parsed.exp,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  getSessionFromRequest(req: Request): CustomerSessionPayload | null {
+    const cookies = parseCookies(req.headers.cookie);
+    return this.verifyToken(cookies[CUSTOMER_COOKIE_NAME]);
+  }
+
+  setSessionCookie(res: Response, token: string, req: Request): void {
+    const maxAgeSec = Math.floor(CUSTOMER_SESSION_TTL_MS / 1000);
+    const parts = [
+      `${CUSTOMER_COOKIE_NAME}=${encodeURIComponent(token)}`,
+      'Path=/',
+      'HttpOnly',
+      'SameSite=Lax',
+      `Max-Age=${maxAgeSec}`,
+    ];
+    if (isHttpsRequest(req)) {
+      parts.push('Secure');
+    }
+    res.setHeader('Set-Cookie', parts.join('; '));
+  }
+
+  clearSessionCookie(res: Response, req: Request): void {
+    const parts = [
+      `${CUSTOMER_COOKIE_NAME}=`,
+      'Path=/',
+      'HttpOnly',
+      'SameSite=Lax',
+      'Max-Age=0',
+      'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+    ];
+    if (isHttpsRequest(req)) {
+      parts.push('Secure');
+    }
+    res.setHeader('Set-Cookie', parts.join('; '));
+  }
+}
