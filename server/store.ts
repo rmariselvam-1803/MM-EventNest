@@ -8,6 +8,8 @@ import {
 import type {
   Booking,
   BookingStatus,
+  CityRecord,
+  CityVenue,
   ConcertEvent,
   ContactInquiry,
   OfficeSettings,
@@ -24,6 +26,7 @@ import type {
   TravelDestination,
   TravelPackage,
   TravelTransportPreference,
+  UserAccount,
 } from '../src/types.ts';
 import {
   calculateServiceCustomizationEstimate,
@@ -33,7 +36,9 @@ import {
 } from '../src/utils/bookingLogic.ts';
 import { DEFAULT_OFFICE_SETTINGS } from '../src/utils/contactInfo.ts';
 import { INITIAL_TRAVEL_DESTINATIONS } from './travelSeed.ts';
-import type { StoreSnapshot, SupabaseBackendBridge } from './supabaseDb.ts';
+import { INITIAL_CITIES } from './citySeed.ts';
+import { hashPassword, verifyPassword } from './auth.ts';
+import type { StoreSnapshot, StoredUserRecord, SupabaseBackendBridge } from './supabaseDb.ts';
 
 function cloneData<T>(value: T): T {
   return structuredClone(value);
@@ -47,6 +52,7 @@ export interface NewConcertInput {
   time?: string;
   city?: string;
   venue: string;
+  image?: string;
   description?: string;
   isFeatured?: boolean;
   tierPrices?: Record<SeatZone, number>;
@@ -60,6 +66,7 @@ export interface UpdateConcertInput {
   time?: string;
   city?: string;
   venue?: string;
+  image?: string;
   description?: string;
   isFeatured?: boolean;
 }
@@ -125,6 +132,7 @@ export interface NewServiceAddonInput {
 }
 
 export interface NewServiceCustomizationInput {
+  userId?: string;
   serviceId: ServiceId;
   planId: string;
   eventDate: string;
@@ -146,6 +154,8 @@ interface PersistedDatabase {
   catalogVersion?: number;
   services: ServiceItem[];
   destinations: TravelDestination[];
+  cities?: CityRecord[];
+  users?: StoredUserRecord[];
   customizations: TravelCustomizationRequest[];
   serviceCustomizations?: ServiceCustomizationRequest[];
   concerts: ConcertEvent[];
@@ -193,6 +203,8 @@ function deduplicateDestinations(list: TravelDestination[]): TravelDestination[]
 export class EventNestStore {
   private services: ServiceItem[];
   private destinations: TravelDestination[];
+  private cities: CityRecord[];
+  private users: StoredUserRecord[];
   private customizations: TravelCustomizationRequest[];
   private serviceCustomizations: ServiceCustomizationRequest[];
   private concerts: ConcertEvent[];
@@ -214,6 +226,8 @@ export class EventNestStore {
     this.catalogVersion = CURRENT_CATALOG_VERSION;
     this.services = cloneData(INITIAL_SERVICES);
     this.destinations = deduplicateDestinations(cloneData(INITIAL_TRAVEL_DESTINATIONS));
+    this.cities = cloneData(INITIAL_CITIES);
+    this.users = [];
     this.customizations = [];
     this.serviceCustomizations = [];
     this.concerts = [];
@@ -241,6 +255,12 @@ export class EventNestStore {
       const diskVersion = typeof parsed.catalogVersion === 'number' ? parsed.catalogVersion : 1;
       if (Array.isArray(parsed.destinations) && parsed.destinations.length > 0) {
         this.destinations = deduplicateDestinations(parsed.destinations);
+      }
+      if (Array.isArray(parsed.cities) && parsed.cities.length > 0) {
+        this.cities = parsed.cities;
+      }
+      if (Array.isArray(parsed.users)) {
+        this.users = parsed.users;
       }
       if (Array.isArray(parsed.customizations)) {
         this.customizations = parsed.customizations;
@@ -277,10 +297,15 @@ export class EventNestStore {
       }
 
       if (diskVersion >= CURRENT_CATALOG_VERSION && Array.isArray(parsed.services) && parsed.services.length > 0) {
-        this.services = parsed.services.map((svc) => ({
-          ...svc,
-          plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : []),
-        }));
+        this.services = parsed.services.map((svc) => {
+          const imgs = Array.isArray(svc.images) && svc.images.length > 0 ? svc.images : [svc.image];
+          return {
+            ...svc,
+            image: svc.image || imgs[0] || '',
+            images: imgs.filter(Boolean),
+            plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : []),
+          };
+        });
         this.catalogVersion = diskVersion;
       } else {
         // Upgrade outdated pre-v2 sample services cleanly while preserving custom travel destinations/bookings
@@ -302,6 +327,8 @@ export class EventNestStore {
     return {
       services: cloneData(this.services),
       destinations: cloneData(this.destinations),
+      cities: cloneData(this.cities),
+      users: cloneData(this.users),
       customizations: cloneData(this.customizations),
       serviceCustomizations: cloneData(this.serviceCustomizations),
       concerts: cloneData(this.concerts),
@@ -336,13 +363,21 @@ export class EventNestStore {
     try {
       const loaded = await this.supabase.loadSnapshot();
       if (loaded.services && loaded.services.length > 0) {
-        this.services = loaded.services.map((svc) => ({
-          ...svc,
-          plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : []),
-        }));
+        this.services = loaded.services.map((svc) => {
+          const imgs = Array.isArray(svc.images) && svc.images.length > 0 ? svc.images : [svc.image];
+          return {
+            ...svc,
+            image: svc.image || imgs[0] || '',
+            images: imgs.filter(Boolean),
+            plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : []),
+          };
+        });
       }
       if (loaded.destinations && loaded.destinations.length > 0) {
         this.destinations = deduplicateDestinations(loaded.destinations);
+      }
+      if (loaded.cities && loaded.cities.length > 0) {
+        this.cities = loaded.cities;
       }
       if (loaded.concerts) {
         this.concerts = loaded.concerts;
@@ -351,6 +386,7 @@ export class EventNestStore {
         this.officeSettings = loaded.officeSettings;
       }
       if (this.supabase.canWrite) {
+        if (loaded.users) this.users = loaded.users;
         if (loaded.bookings) this.bookings = loaded.bookings;
         if (loaded.tickets) this.tickets = loaded.tickets;
         if (loaded.inquiries) this.inquiries = loaded.inquiries;
@@ -419,32 +455,33 @@ export class EventNestStore {
   getPublicStorefront(): {
     services: ServiceItem[];
     destinations: TravelDestination[];
+    cities: CityRecord[];
     concerts: ConcertEvent[];
     bookings: Booking[];
     tickets: TicketOrder[];
     officeSettings: OfficeSettings;
+    stats: { activeBookingsCount: number; bookedSeatsCount: number };
   } {
     return {
       services: cloneData(this.services),
       destinations: cloneData(this.destinations),
+      cities: cloneData(this.cities),
       concerts: cloneData(this.concerts),
-      bookings: this.bookings.map((b) => ({
-        ...b,
-        customerEmail: '',
-        customerPhone: '',
-        notes: undefined,
-      })),
-      tickets: this.tickets.map((t) => ({
-        ...t,
-        holderEmail: '',
-      })),
+      // Never expose other customers' bookings or tickets on unauthenticated public endpoints
+      bookings: [],
+      tickets: [],
       officeSettings: cloneData(this.officeSettings),
+      stats: {
+        activeBookingsCount: this.bookings.filter((b) => b.status !== 'cancelled').length,
+        bookedSeatsCount: this.tickets.reduce((sum, t) => sum + t.seatIds.length, 0),
+      },
     };
   }
 
   getAdminDashboard(): {
     services: ServiceItem[];
     destinations: TravelDestination[];
+    cities: CityRecord[];
     customizations: TravelCustomizationRequest[];
     serviceCustomizations: ServiceCustomizationRequest[];
     concerts: ConcertEvent[];
@@ -457,6 +494,7 @@ export class EventNestStore {
     return {
       services: cloneData(this.services),
       destinations: cloneData(this.destinations),
+      cities: cloneData(this.cities),
       customizations: cloneData(this.customizations),
       serviceCustomizations: cloneData(this.serviceCustomizations),
       concerts: cloneData(this.concerts),
@@ -466,6 +504,229 @@ export class EventNestStore {
       scanLogs: cloneData(this.scanLogs),
       officeSettings: cloneData(this.officeSettings),
     };
+  }
+
+  // --- Customer Auth & Strictly Scoped User Orders ---
+  registerCustomer(input: {
+    name: string;
+    email: string;
+    phone?: string;
+    password: string;
+  }): { ok: true; user: UserAccount } | { ok: false; error: string; statusCode: number } {
+    const cleanName = input.name?.trim() || '';
+    const cleanEmail = input.email?.trim().toLowerCase() || '';
+    const cleanPhone = input.phone?.trim() || '';
+    const password = input.password || '';
+
+    if (cleanName.length < 2) {
+      return { ok: false, error: 'Please enter your full name.', statusCode: 400 };
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { ok: false, error: 'Please enter a valid email address.', statusCode: 400 };
+    }
+    if (password.length < 6) {
+      return { ok: false, error: 'Password must be at least 6 characters.', statusCode: 400 };
+    }
+    if (this.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      return {
+        ok: false,
+        error: 'An account with this email already exists. Please sign in instead.',
+        statusCode: 409,
+      };
+    }
+
+    const userRecord: StoredUserRecord = {
+      id: `USR-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5)}`,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      passwordHash: hashPassword(password),
+      createdAt: new Date().toISOString(),
+    };
+    this.users = [userRecord, ...this.users];
+    this.persistToDisk();
+
+    const { passwordHash: _omitted, ...publicUser } = userRecord;
+    return { ok: true, user: cloneData(publicUser) };
+  }
+
+  authenticateCustomer(input: {
+    email: string;
+    password: string;
+  }): { ok: true; user: UserAccount } | { ok: false; error: string; statusCode: number } {
+    const cleanEmail = input.email?.trim().toLowerCase() || '';
+    const password = input.password || '';
+    if (!cleanEmail || !password) {
+      return { ok: false, error: 'Email and password are required.', statusCode: 400 };
+    }
+
+    const found = this.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (!found || !verifyPassword(password, found.passwordHash)) {
+      return { ok: false, error: 'Invalid email or password.', statusCode: 401 };
+    }
+
+    const { passwordHash: _omitted, ...publicUser } = found;
+    return { ok: true, user: cloneData(publicUser) };
+  }
+
+  findCustomerById(userId: string): UserAccount | null {
+    const found = this.users.find((u) => u.id === userId);
+    if (!found) return null;
+    const { passwordHash: _omitted, ...publicUser } = found;
+    return cloneData(publicUser);
+  }
+
+  getCustomerOrders(
+    userId: string,
+    email: string
+  ): {
+    bookings: Booking[];
+    tickets: TicketOrder[];
+    customizations: TravelCustomizationRequest[];
+    serviceCustomizations: ServiceCustomizationRequest[];
+  } {
+    const normEmail = email.trim().toLowerCase();
+    return {
+      bookings: cloneData(
+        this.bookings.filter(
+          (b) => b.userId === userId || b.customerEmail.trim().toLowerCase() === normEmail
+        )
+      ),
+      tickets: cloneData(
+        this.tickets.filter(
+          (t) => t.userId === userId || t.holderEmail.trim().toLowerCase() === normEmail
+        )
+      ),
+      customizations: cloneData(
+        this.customizations.filter(
+          (c) => c.userId === userId || c.customerEmail.trim().toLowerCase() === normEmail
+        )
+      ),
+      serviceCustomizations: cloneData(
+        this.serviceCustomizations.filter(
+          (c) => c.userId === userId || c.customerEmail.trim().toLowerCase() === normEmail
+        )
+      ),
+    };
+  }
+
+  // --- Cities & Venue Suggestions Management ---
+  getCities(): CityRecord[] {
+    return cloneData(this.cities);
+  }
+
+  addCity(input: {
+    name: string;
+    state?: string;
+  }): { ok: true; city: CityRecord } | { ok: false; error: string; statusCode: number } {
+    const name = input.name?.trim() || '';
+    if (name.length < 2) {
+      return { ok: false, error: 'City name must be at least 2 characters.', statusCode: 400 };
+    }
+    if (this.cities.some((c) => c.name.trim().toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: `City "${name}" already exists.`, statusCode: 409 };
+    }
+    const created: CityRecord = {
+      id: `city-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}-${Date.now().toString().slice(-3)}`,
+      name,
+      state: input.state?.trim() || 'India',
+      venues: [],
+    };
+    this.cities = [...this.cities, created];
+    this.persistToDisk();
+    return { ok: true, city: cloneData(created) };
+  }
+
+  updateCity(
+    cityId: string,
+    updates: { name?: string; state?: string }
+  ): { ok: true; city: CityRecord } | { ok: false; error: string; statusCode: number } {
+    const city = this.cities.find((c) => c.id === cityId);
+    if (!city) return { ok: false, error: 'City not found.', statusCode: 404 };
+    if (typeof updates.name === 'string' && updates.name.trim()) {
+      const nextName = updates.name.trim();
+      if (
+        this.cities.some(
+          (c) => c.id !== cityId && c.name.trim().toLowerCase() === nextName.toLowerCase()
+        )
+      ) {
+        return { ok: false, error: `City "${nextName}" already exists.`, statusCode: 409 };
+      }
+      city.name = nextName;
+    }
+    if (typeof updates.state === 'string') {
+      city.state = updates.state.trim() || city.state;
+    }
+    this.persistToDisk();
+    return { ok: true, city: cloneData(city) };
+  }
+
+  deleteCity(cityId: string): boolean {
+    const prev = this.cities.length;
+    this.cities = this.cities.filter((c) => c.id !== cityId);
+    if (this.cities.length < prev) {
+      this.persistToDisk();
+      return true;
+    }
+    return false;
+  }
+
+  addVenueToCity(
+    cityId: string,
+    input: { name: string; type?: string; address?: string }
+  ): { ok: true; city: CityRecord } | { ok: false; error: string; statusCode: number } {
+    const city = this.cities.find((c) => c.id === cityId);
+    if (!city) return { ok: false, error: 'City not found.', statusCode: 404 };
+    const name = input.name?.trim() || '';
+    if (name.length < 2) {
+      return { ok: false, error: 'Venue name is required.', statusCode: 400 };
+    }
+    if (city.venues.some((v) => v.name.trim().toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: `Venue "${name}" already exists in ${city.name}.`, statusCode: 409 };
+    }
+    const venue: CityVenue = {
+      id: `ven-${Date.now().toString().slice(-6)}`,
+      name,
+      type: input.type?.trim() || 'Event Venue',
+      address: input.address?.trim() || city.name,
+    };
+    city.venues = [...city.venues, venue];
+    this.persistToDisk();
+    return { ok: true, city: cloneData(city) };
+  }
+
+  updateVenueInCity(
+    cityId: string,
+    venueId: string,
+    updates: { name?: string; type?: string; address?: string }
+  ): { ok: true; city: CityRecord } | { ok: false; error: string; statusCode: number } {
+    const city = this.cities.find((c) => c.id === cityId);
+    if (!city) return { ok: false, error: 'City not found.', statusCode: 404 };
+    if (!city.venues.some((v) => v.id === venueId)) {
+      return { ok: false, error: 'Venue not found.', statusCode: 404 };
+    }
+    city.venues = city.venues.map((v) =>
+      v.id === venueId
+        ? {
+            ...v,
+            name: typeof updates.name === 'string' && updates.name.trim() ? updates.name.trim() : v.name,
+            type: typeof updates.type === 'string' && updates.type.trim() ? updates.type.trim() : v.type,
+            address: typeof updates.address === 'string' ? updates.address.trim() || undefined : v.address,
+          }
+        : v
+    );
+    this.persistToDisk();
+    return { ok: true, city: cloneData(city) };
+  }
+
+  deleteVenueFromCity(cityId: string, venueId: string): CityRecord | null {
+    const city = this.cities.find((c) => c.id === cityId);
+    if (!city) return null;
+    const prev = city.venues.length;
+    city.venues = city.venues.filter((v) => v.id !== venueId);
+    if (city.venues.length === prev) return null;
+    this.persistToDisk();
+    return cloneData(city);
   }
 
   getOfficeSettings(): OfficeSettings {
@@ -884,6 +1145,7 @@ export class EventNestStore {
 
     const booking: Booking = {
       id: input.id || `MMB-${new Date().getFullYear()}-${Math.floor(4200 + Math.random() * 5700)}`,
+      userId: input.userId || undefined,
       serviceId: service.id,
       serviceTitle: service.title,
       planId: input.planId,
@@ -915,11 +1177,24 @@ export class EventNestStore {
   }
 
   cancelCustomerBooking(
-    bookingId: string
+    bookingId: string,
+    owner?: { userId: string; email: string }
   ): { ok: true; booking: Booking } | { ok: false; error: string; statusCode: number } {
     const target = this.bookings.find((b) => b.id === bookingId);
     if (!target) {
       return { ok: false, error: 'Booking not found.', statusCode: 404 };
+    }
+    if (owner) {
+      const ownsRecord =
+        target.userId === owner.userId ||
+        target.customerEmail.trim().toLowerCase() === owner.email.trim().toLowerCase();
+      if (!ownsRecord) {
+        return {
+          ok: false,
+          error: 'You are not authorized to cancel another user’s booking.',
+          statusCode: 403,
+        };
+      }
     }
     if (target.status !== 'pending') {
       return {
@@ -992,6 +1267,7 @@ export class EventNestStore {
 
     const order: TicketOrder = {
       id: input.id || `TKT-${Date.now().toString().slice(-4)}`,
+      userId: input.userId || undefined,
       ticketCode:
         input.ticketCode ||
         `MMT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
@@ -1109,6 +1385,106 @@ export class EventNestStore {
 
     svc.startingPrice =
       svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price)) : 0;
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+
+  // --- Service Details & Multi-Image Management (ALL Services) ---
+  updateServiceDetails(
+    serviceId: ServiceId,
+    updates: {
+      title?: string;
+      shortTitle?: string;
+      tagline?: string;
+      description?: string;
+      longDescription?: string;
+    }
+  ): ServiceItem | null {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    if (typeof updates.title === 'string' && updates.title.trim()) svc.title = updates.title.trim();
+    if (typeof updates.shortTitle === 'string' && updates.shortTitle.trim()) {
+      svc.shortTitle = updates.shortTitle.trim();
+    }
+    if (typeof updates.tagline === 'string' && updates.tagline.trim()) {
+      svc.tagline = updates.tagline.trim();
+    }
+    if (typeof updates.description === 'string' && updates.description.trim()) {
+      svc.description = updates.description.trim();
+    }
+    if (typeof updates.longDescription === 'string' && updates.longDescription.trim()) {
+      svc.longDescription = updates.longDescription.trim();
+    }
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+
+  addServiceImage(serviceId: ServiceId, imageUrl: string, makeCover = false): ServiceItem | null {
+    const cleanUrl = imageUrl?.trim();
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc || !cleanUrl) return null;
+
+    const current = Array.isArray(svc.images) && svc.images.length > 0 ? svc.images : [svc.image].filter(Boolean);
+    const deduped = current.includes(cleanUrl)
+      ? current
+      : makeCover
+      ? [cleanUrl, ...current]
+      : [...current, cleanUrl];
+    svc.images = deduped;
+    if (makeCover || !svc.image) {
+      svc.image = cleanUrl;
+    }
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+
+  replaceServiceImage(
+    serviceId: ServiceId,
+    input: { oldUrl?: string; newUrl?: string; setAsCover?: boolean }
+  ): ServiceItem | null {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    const current = Array.isArray(svc.images) && svc.images.length > 0 ? [...svc.images] : [svc.image].filter(Boolean);
+
+    if (input.setAsCover && input.oldUrl?.trim()) {
+      const targetUrl = input.oldUrl.trim();
+      const filtered = current.filter((u) => u !== targetUrl);
+      svc.images = [targetUrl, ...filtered];
+      svc.image = targetUrl;
+      this.persistToDisk();
+      return cloneData(svc);
+    }
+
+    const oldUrl = input.oldUrl?.trim();
+    const newUrl = input.newUrl?.trim();
+    if (!newUrl) return null;
+
+    if (oldUrl && current.includes(oldUrl)) {
+      svc.images = current.map((u) => (u === oldUrl ? newUrl : u));
+      if (svc.image === oldUrl) {
+        svc.image = newUrl;
+      }
+    } else {
+      svc.images = current.includes(newUrl) ? current : [newUrl, ...current];
+      svc.image = newUrl;
+    }
+
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+
+  deleteServiceImage(serviceId: ServiceId, imageUrl: string): ServiceItem | null {
+    const svc = this.services.find((s) => s.id === serviceId);
+    const cleanUrl = imageUrl?.trim();
+    if (!svc || !cleanUrl) return null;
+    const current = Array.isArray(svc.images) && svc.images.length > 0 ? svc.images : [svc.image].filter(Boolean);
+    const next = current.filter((u) => u !== cleanUrl);
+    if (next.length === current.length) return null;
+
+    svc.images = next;
+    if (svc.image === cleanUrl) {
+      svc.image = next[0] || '';
+    }
     this.persistToDisk();
     return cloneData(svc);
   }
@@ -1251,6 +1627,7 @@ export class EventNestStore {
 
     const request: ServiceCustomizationRequest = {
       id: `SCUST-${Date.now().toString().slice(-6)}`,
+      userId: input.userId || undefined,
       serviceId: service.id,
       serviceTitle: service.title,
       planId: plan.id,
@@ -1353,6 +1730,9 @@ export class EventNestStore {
     if (typeof updates.description === 'string' && updates.description.trim()) {
       concert.description = updates.description.trim();
     }
+    if (typeof updates.image === 'string' && updates.image.trim()) {
+      concert.image = updates.image.trim();
+    }
     if (typeof updates.isFeatured === 'boolean') {
       if (updates.isFeatured) {
         this.concerts = this.concerts.map((c) => ({ ...c, isFeatured: c.id === concertId }));
@@ -1399,7 +1779,7 @@ export class EventNestStore {
       time: input.time?.trim() || '7:00 PM',
       venue: input.venue.trim(),
       city: input.city?.trim() || 'Chennai',
-      image: IMAGES.concert,
+      image: input.image?.trim() || IMAGES.concert,
       description:
         input.description?.trim() ||
         'Live arena performance with VIP, Gold, and Regular reserved seating.',

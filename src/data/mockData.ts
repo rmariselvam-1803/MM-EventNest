@@ -25,6 +25,7 @@ export const INITIAL_SERVICES: ServiceItem[] = [
     longDescription:
       'From intimate heritage courtyards to grand designer mandaps, our floral decorators and lighting specialists transform wedding venues with curated stage themes, entrance arches, walkways, and elegant seating.',
     image: IMAGES.wedding,
+    images: [IMAGES.wedding],
     iconName: 'Heart',
     startingPrice: 19999,
     availabilityStatus: 'Accepting Bookings',
@@ -139,6 +140,7 @@ export const INITIAL_SERVICES: ServiceItem[] = [
     longDescription:
       'Discover 10 signature travel destinations, each offering Economy, Standard, and Luxury packages with transparent per-person pricing and full custom trip options.',
     image: IMAGES.travel,
+    images: [IMAGES.travel],
     iconName: 'Compass',
     isPerPerson: true,
     startingPrice: 3800,
@@ -155,6 +157,7 @@ export const INITIAL_SERVICES: ServiceItem[] = [
     longDescription:
       'Whether organizing an intimate campus music evening, a high-energy live band festival, or a large-scale celebration with celebrity singers and playback artists, MM EventNest coordinates stage production, sound, LED walls, lighting, and audience QR ticketing.',
     image: IMAGES.concert,
+    images: [IMAGES.concert],
     iconName: 'Music',
     startingPrice: 25000,
     disclaimer:
@@ -310,6 +313,7 @@ export const INITIAL_SERVICES: ServiceItem[] = [
     longDescription:
       'From cheerful family birthday setups with balloon themes to full corporate gala stages with LED walls, DJ production, photo booths, and live entertainment, we orchestrate every celebration seamlessly.',
     image: IMAGES.party,
+    images: [IMAGES.party],
     iconName: 'Sparkles',
     startingPrice: 15000,
     availabilityStatus: 'Accepting Bookings',
@@ -431,6 +435,7 @@ export const INITIAL_SERVICES: ServiceItem[] = [
     longDescription:
       'Our visual storytellers craft authentic candid stills, traditional event albums, multi-camera cinematic films, pre-event shoots, and legally permitted aerial drone footage with curated digital gallery delivery.',
     image: IMAGES.photography,
+    images: [IMAGES.photography],
     iconName: 'Camera',
     startingPrice: 15000,
     availabilityStatus: 'Teams Available',

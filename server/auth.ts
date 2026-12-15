@@ -2,7 +2,9 @@ import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 
 export const SESSION_COOKIE_NAME = 'mm_admin_sid';
+export const CUSTOMER_SESSION_COOKIE_NAME = 'mm_customer_sid';
 export const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
+export const CUSTOMER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MAX_LOGIN_ATTEMPTS = 5;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -14,8 +16,19 @@ export interface AdminSession {
   lastSeenAt: number;
 }
 
+export interface CustomerSession {
+  userId: string;
+  email: string;
+  name: string;
+  expiresAt: number;
+}
+
 export interface AdminAuthRequest extends Request {
   adminSession?: AdminSession;
+}
+
+export interface CustomerAuthRequest extends Request {
+  customerSession?: CustomerSession;
 }
 
 export interface AdminAuthConfig {
@@ -294,6 +307,129 @@ export class AdminAuthManager {
       return;
     }
     req.adminSession = session;
+    next();
+  };
+}
+
+export class CustomerAuthManager {
+  private readonly sessionSecret: string;
+
+  constructor(sessionSecret?: string) {
+    const clean = (sessionSecret ?? '').trim();
+    this.sessionSecret =
+      clean.length >= 16 ? clean : crypto.randomBytes(32).toString('hex');
+  }
+
+  private signPayload(encodedPayload: string): string {
+    return crypto
+      .createHmac('sha256', this.sessionSecret)
+      .update(`customer:${encodedPayload}`)
+      .digest('hex');
+  }
+
+  createSessionToken(
+    user: { id: string; email: string; name: string },
+    now = Date.now()
+  ): { token: string; session: CustomerSession } {
+    const session: CustomerSession = {
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      expiresAt: now + CUSTOMER_SESSION_TTL_MS,
+    };
+    const encoded = Buffer.from(JSON.stringify(session), 'utf8').toString('base64url');
+    const token = `${encoded}.${this.signPayload(encoded)}`;
+    return { token, session };
+  }
+
+  verifySessionToken(token: string | undefined, now = Date.now()): CustomerSession | null {
+    if (!token) return null;
+    const dotIndex = token.indexOf('.');
+    if (dotIndex <= 0) return null;
+
+    const encoded = token.slice(0, dotIndex);
+    const providedSig = token.slice(dotIndex + 1);
+    if (!encoded || !/^[a-f0-9]{64}$/i.test(providedSig)) {
+      return null;
+    }
+
+    const expectedSig = this.signPayload(encoded);
+    const expectedBuf = Buffer.from(expectedSig, 'hex');
+    const providedBuf = Buffer.from(providedSig, 'hex');
+    if (
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      return null;
+    }
+
+    try {
+      const parsed = JSON.parse(
+        Buffer.from(encoded, 'base64url').toString('utf8')
+      ) as Partial<CustomerSession>;
+      if (
+        typeof parsed.userId !== 'string' ||
+        typeof parsed.email !== 'string' ||
+        typeof parsed.name !== 'string' ||
+        typeof parsed.expiresAt !== 'number' ||
+        parsed.expiresAt <= now
+      ) {
+        return null;
+      }
+      return {
+        userId: parsed.userId,
+        email: parsed.email,
+        name: parsed.name,
+        expiresAt: parsed.expiresAt,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  getSessionFromRequest(req: Request): CustomerSession | null {
+    const cookies = parseCookies(req.headers.cookie);
+    return this.verifySessionToken(cookies[CUSTOMER_SESSION_COOKIE_NAME]);
+  }
+
+  setSessionCookie(res: Response, token: string, req: Request): void {
+    const maxAgeSec = Math.floor(CUSTOMER_SESSION_TTL_MS / 1000);
+    const parts = [
+      `${CUSTOMER_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+      'Path=/',
+      'HttpOnly',
+      'SameSite=Lax',
+      `Max-Age=${maxAgeSec}`,
+    ];
+    if (isHttpsRequest(req)) {
+      parts.push('Secure');
+    }
+    res.setHeader('Set-Cookie', parts.join('; '));
+  }
+
+  clearSessionCookie(res: Response, req: Request): void {
+    const parts = [
+      `${CUSTOMER_SESSION_COOKIE_NAME}=`,
+      'Path=/',
+      'HttpOnly',
+      'SameSite=Lax',
+      'Max-Age=0',
+      'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+    ];
+    if (isHttpsRequest(req)) {
+      parts.push('Secure');
+    }
+    res.setHeader('Set-Cookie', parts.join('; '));
+  }
+
+  requireCustomerAuth = (req: CustomerAuthRequest, res: Response, next: NextFunction): void => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const session = this.getSessionFromRequest(req);
+    if (!session) {
+      res.status(401).json({ error: 'Please sign in or create an account to continue booking.' });
+      return;
+    }
+    req.customerSession = session;
     next();
   };
 }

@@ -15,9 +15,32 @@ export type AdminTab =
   | 'services'
   | 'travel'
   | 'concerts'
+  | 'cities'
   | 'scanner'
   | 'office'
   | 'inquiries';
+
+export interface CityVenue {
+  id: string;
+  name: string;
+  type: string;
+  address?: string;
+}
+
+export interface CityRecord {
+  id: string;
+  name: string;
+  state: string;
+  venues: CityVenue[];
+}
+
+export interface UserAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  createdAt: string;
+}
 
 export interface OfficeSettings {
   officeName: string;
@@ -64,6 +87,7 @@ export interface TravelDestination {
 
 export interface TravelCustomizationRequest {
   id: string;
+  userId?: string;
   destinationId: string;
   destinationName: string;
   packageId: string;
@@ -136,6 +160,7 @@ export interface ServiceAddon {
 
 export interface ServiceCustomizationRequest {
   id: string;
+  userId?: string;
   serviceId: ServiceId;
   serviceTitle: string;
   planId: string;
@@ -182,6 +207,7 @@ export interface ServiceItem {
   description: string;
   longDescription: string;
   image: string;
+  images?: string[];
   iconName: 'Heart' | 'Compass' | 'Music' | 'Sparkles' | 'Camera';
   isPerPerson?: boolean;
   startingPrice: number;
@@ -220,6 +246,7 @@ export interface ConcertEvent {
 
 export interface Booking {
   id: string;
+  userId?: string;
   serviceId: ServiceId;
   serviceTitle: string;
   planId: string;
@@ -247,6 +274,7 @@ export interface Booking {
 
 export interface TicketOrder {
   id: string;
+  userId?: string;
   ticketCode: string;
   concertId: string;
   concertTitle: string;
@@ -310,3 +338,11 @@ export interface PaymentInput {
   holderName: string;
   holderEmail: string;
 }
+
+export type PendingAuthAction =
+  | { type: 'concert'; concertId: string }
+  | { type: 'booking'; serviceId: ServiceId; planId?: string }
+  | { type: 'confirm-booking' }
+  | { type: 'complete-ticket-checkout' }
+  | { type: 'my-tickets' }
+  | { type: 'my-bookings' };

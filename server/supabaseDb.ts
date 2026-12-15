@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   Booking,
+  CityRecord,
   ConcertEvent,
   ContactInquiry,
   OfficeSettings,
@@ -10,11 +11,18 @@ import type {
   TicketOrder,
   TravelCustomizationRequest,
   TravelDestination,
+  UserAccount,
 } from '../src/types.ts';
+
+export interface StoredUserRecord extends UserAccount {
+  passwordHash: string;
+}
 
 export interface StoreSnapshot {
   services: ServiceItem[];
   destinations: TravelDestination[];
+  cities: CityRecord[];
+  users: StoredUserRecord[];
   customizations: TravelCustomizationRequest[];
   serviceCustomizations: ServiceCustomizationRequest[];
   concerts: ConcertEvent[];
@@ -28,6 +36,8 @@ export interface StoreSnapshot {
 export interface SupabaseLoadedData {
   services?: ServiceItem[];
   destinations?: TravelDestination[];
+  cities?: CityRecord[];
+  users?: StoredUserRecord[];
   customizations?: TravelCustomizationRequest[];
   serviceCustomizations?: ServiceCustomizationRequest[];
   concerts?: ConcertEvent[];
@@ -112,37 +122,52 @@ export function createSupabaseBackendBridge(
   const loadSnapshot = async (): Promise<SupabaseLoadedData> => {
     const out: SupabaseLoadedData = {};
 
-    const [servicesRes, destRes, concertRes, officeRes] = await Promise.all([
+    const [servicesRes, destRes, concertRes, officeRes, citiesRes] = await Promise.all([
       client.from('services').select('*').order('sort_order', { ascending: true }),
       client.from('travel_destinations').select('*').order('sort_order', { ascending: true }),
       client.from('concerts').select('*').order('created_at', { ascending: false }),
       client.from('office_settings').select('*').eq('id', 1).maybeSingle(),
+      client.from('cities').select('*').order('sort_order', { ascending: true }),
     ]);
 
     if (servicesRes.error) throw new Error(`services load: ${servicesRes.error.message}`);
     if (destRes.error) throw new Error(`travel_destinations load: ${destRes.error.message}`);
     if (concertRes.error) throw new Error(`concerts load: ${concertRes.error.message}`);
     if (officeRes.error) throw new Error(`office_settings load: ${officeRes.error.message}`);
+    if (citiesRes.error) throw new Error(`cities load: ${citiesRes.error.message}`);
 
     if (servicesRes.data && servicesRes.data.length > 0) {
-      out.services = servicesRes.data.map((row) => ({
+      out.services = servicesRes.data.map((row) => {
+        const imgs = Array.isArray(row.images) && row.images.length > 0 ? row.images : [row.image];
+        return {
+          id: row.id,
+          title: row.title,
+          shortTitle: row.short_title,
+          category: row.category,
+          tagline: row.tagline,
+          description: row.description,
+          longDescription: row.long_description,
+          image: row.image || imgs[0] || '',
+          images: imgs.filter(Boolean),
+          iconName: row.icon_name,
+          isPerPerson: Boolean(row.is_per_person),
+          startingPrice: Number(row.starting_price) || 0,
+          disclaimer: row.disclaimer || undefined,
+          availabilityStatus: row.availability_status || undefined,
+          availabilityNote: row.availability_note || undefined,
+          additionalServices: Array.isArray(row.additional_services) ? row.additional_services : [],
+          plans: Array.isArray(row.plans) ? row.plans : [],
+          audienceTiers: Array.isArray(row.audience_tiers) ? row.audience_tiers : undefined,
+        };
+      });
+    }
+
+    if (citiesRes.data && citiesRes.data.length > 0) {
+      out.cities = citiesRes.data.map((row) => ({
         id: row.id,
-        title: row.title,
-        shortTitle: row.short_title,
-        category: row.category,
-        tagline: row.tagline,
-        description: row.description,
-        longDescription: row.long_description,
-        image: row.image,
-        iconName: row.icon_name,
-        isPerPerson: Boolean(row.is_per_person),
-        startingPrice: Number(row.starting_price) || 0,
-        disclaimer: row.disclaimer || undefined,
-        availabilityStatus: row.availability_status || undefined,
-        availabilityNote: row.availability_note || undefined,
-        additionalServices: Array.isArray(row.additional_services) ? row.additional_services : [],
-        plans: Array.isArray(row.plans) ? row.plans : [],
-        audienceTiers: Array.isArray(row.audience_tiers) ? row.audience_tiers : undefined,
+        name: row.name,
+        state: row.state || '',
+        venues: Array.isArray(row.venues) ? row.venues : [],
       }));
     }
 
@@ -191,8 +216,9 @@ export function createSupabaseBackendBridge(
     }
 
     if (canWrite) {
-      const [bookingsRes, ticketsRes, inqRes, travelCustRes, svcCustRes, scanRes] =
+      const [usersRes, bookingsRes, ticketsRes, inqRes, travelCustRes, svcCustRes, scanRes] =
         await Promise.all([
+          client.from('users').select('*').order('created_at', { ascending: false }),
           client.from('bookings').select('*').order('created_ts', { ascending: false }),
           client.from('ticket_orders').select('*').order('created_ts', { ascending: false }),
           client.from('contact_inquiries').select('*').order('created_ts', { ascending: false }),
@@ -201,6 +227,7 @@ export function createSupabaseBackendBridge(
           client.from('scan_logs').select('*').order('created_ts', { ascending: false }),
         ]);
 
+      if (usersRes.error) throw new Error(`users load: ${usersRes.error.message}`);
       if (bookingsRes.error) throw new Error(`bookings load: ${bookingsRes.error.message}`);
       if (ticketsRes.error) throw new Error(`ticket_orders load: ${ticketsRes.error.message}`);
       if (inqRes.error) throw new Error(`contact_inquiries load: ${inqRes.error.message}`);
@@ -208,8 +235,18 @@ export function createSupabaseBackendBridge(
       if (svcCustRes.error) throw new Error(`service_customizations load: ${svcCustRes.error.message}`);
       if (scanRes.error) throw new Error(`scan_logs load: ${scanRes.error.message}`);
 
+      out.users = (usersRes.data ?? []).map((row) => ({
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        phone: row.phone || '',
+        passwordHash: row.password_hash,
+        createdAt: row.created_at || new Date().toISOString(),
+      }));
+
       out.bookings = (bookingsRes.data ?? []).map((row) => ({
         id: row.id,
+        userId: row.user_id || undefined,
         serviceId: row.service_id,
         serviceTitle: row.service_title,
         planId: row.plan_id,
@@ -239,6 +276,7 @@ export function createSupabaseBackendBridge(
 
       out.tickets = (ticketsRes.data ?? []).map((row) => ({
         id: row.id,
+        userId: row.user_id || undefined,
         ticketCode: row.ticket_code,
         concertId: row.concert_id,
         concertTitle: row.concert_title,
@@ -272,6 +310,7 @@ export function createSupabaseBackendBridge(
 
       out.customizations = (travelCustRes.data ?? []).map((row) => ({
         id: row.id,
+        userId: row.user_id || undefined,
         destinationId: row.destination_id,
         destinationName: row.destination_name,
         packageId: row.package_id,
@@ -302,6 +341,7 @@ export function createSupabaseBackendBridge(
 
       out.serviceCustomizations = (svcCustRes.data ?? []).map((row) => ({
         id: row.id,
+        userId: row.user_id || undefined,
         serviceId: row.service_id,
         serviceTitle: row.service_title,
         planId: row.plan_id,
@@ -364,6 +404,7 @@ export function createSupabaseBackendBridge(
           description: s.description,
           long_description: s.longDescription,
           image: s.image,
+          images: s.images ?? [s.image].filter(Boolean),
           icon_name: s.iconName,
           is_per_person: Boolean(s.isPerPerson),
           starting_price: s.startingPrice,
@@ -396,6 +437,32 @@ export function createSupabaseBackendBridge(
 
       await syncTableRows(
         client,
+        'cities',
+        snapshot.cities.map((c, idx) => ({
+          id: c.id,
+          sort_order: idx,
+          name: c.name,
+          state: c.state,
+          venues: c.venues,
+          updated_at: new Date().toISOString(),
+        }))
+      );
+
+      await syncTableRows(
+        client,
+        'users',
+        snapshot.users.map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          phone: u.phone,
+          password_hash: u.passwordHash,
+          created_at: u.createdAt,
+        }))
+      );
+
+      await syncTableRows(
+        client,
         'concerts',
         snapshot.concerts.map((c) => ({
           id: c.id,
@@ -419,6 +486,7 @@ export function createSupabaseBackendBridge(
         'bookings',
         snapshot.bookings.map((b) => ({
           id: b.id,
+          user_id: b.userId ?? null,
           service_id: b.serviceId,
           service_title: b.serviceTitle,
           plan_id: b.planId,
@@ -449,6 +517,7 @@ export function createSupabaseBackendBridge(
         'ticket_orders',
         snapshot.tickets.map((t) => ({
           id: t.id,
+          user_id: t.userId ?? null,
           ticket_code: t.ticketCode,
           concert_id: t.concertId,
           concert_title: t.concertTitle,
@@ -490,6 +559,7 @@ export function createSupabaseBackendBridge(
         'travel_customizations',
         snapshot.customizations.map((c) => ({
           id: c.id,
+          user_id: c.userId ?? null,
           destination_id: c.destinationId,
           destination_name: c.destinationName,
           package_id: c.packageId,
@@ -518,6 +588,7 @@ export function createSupabaseBackendBridge(
         'service_customizations',
         snapshot.serviceCustomizations.map((c) => ({
           id: c.id,
+          user_id: c.userId ?? null,
           service_id: c.serviceId,
           service_title: c.serviceTitle,
           plan_id: c.planId,
