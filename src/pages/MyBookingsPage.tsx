@@ -76,13 +76,6 @@ export function MyBookingsPage({
             New Event Booking
           </button>
         </div>
-        {inspectBooking && (
-          <>
-            {/* existing modal rendered below */}
-          </>
-        )}
-          </>
-        )}
       </section>
 
       <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 space-y-6">

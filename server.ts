@@ -7,10 +7,8 @@ import { fileURLToPath } from 'node:url';
 import {
   AdminAuthManager,
   CustomerAuthManager,
-  CUSTOMER_SESSION_COOKIE_NAME,
   SESSION_COOKIE_NAME,
   loadAdminAuthConfig,
-  loadCustomerAuthConfig,
   parseCookies,
   verifySameOrigin,
   type CustomerAuthRequest,
@@ -60,7 +58,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
   const customerAuth =
-    options.customerAuthManager ?? new CustomerAuthManager(loadCustomerAuthConfig(process.env));
+    options.customerAuthManager ??
+    new CustomerAuthManager(process.env.SESSION_SECRET || process.env.ADMIN_SESSION_SECRET);
   const supabase = options.store ? null : createSupabaseBackendBridge(process.env);
   const store =
     options.store ??
@@ -124,8 +123,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
         id: session.userId,
         name: session.name,
         email: session.email,
-        phone: session.phone,
-        createdAt: new Date(session.createdAt).toISOString(),
+        phone: '',
+        createdAt: new Date(session.expiresAt).toISOString(),
       },
     });
   });
@@ -137,7 +136,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
       res.status(result.statusCode).json({ error: result.error });
       return;
     }
-    const token = customerAuth.issueSessionToken(result.user);
+    const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
     res.status(201).json({ authenticated: true, user: result.user });
   });
@@ -149,15 +148,13 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
       res.status(result.statusCode).json({ error: result.error });
       return;
     }
-    const token = customerAuth.issueSessionToken(result.user);
+    const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
     res.json({ authenticated: true, user: result.user });
   });
 
   app.post('/api/auth/logout', verifySameOrigin, (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-    const cookies = parseCookies(req.headers.cookie);
-    customerAuth.destroySessionToken(cookies[CUSTOMER_SESSION_COOKIE_NAME]);
     customerAuth.clearSessionCookie(res, req);
     res.json({ authenticated: false, user: null });
   });
@@ -289,15 +286,31 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   app.post('/api/admin/login', verifySameOrigin, (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-    const username = typeof req.body?.username === 'string' ? req.body.username : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!auth.verifyCredentials(username, password)) {
-      res.status(401).json({ error: 'Invalid admin username or password.' });
+    const clientIp = req.ip || req.socket.remoteAddress || 'local';
+    const rate = auth.checkRateLimit(clientIp);
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `Too many login attempts. Please retry in ${rate.retryAfterSeconds}s.`,
+      });
       return;
     }
-    const token = auth.issueSessionToken(username.trim());
+    const username = typeof req.body?.username === 'string' ? req.body.username : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const check = auth.verifyCredentials(username, password);
+    if (!check.ok) {
+      auth.recordLoginFailure(clientIp);
+      res.status(401).json({
+        error:
+          check.reason === 'not_configured'
+            ? 'Admin credentials are not configured on the server.'
+            : 'Invalid admin username or password.',
+      });
+      return;
+    }
+    auth.clearLoginFailures(clientIp);
+    const { token } = auth.createSession(check.username);
     auth.setSessionCookie(res, token, req);
-    res.json({ authenticated: true, username: username.trim() });
+    res.json({ authenticated: true, username: check.username });
   });
 
   app.post('/api/admin/logout', verifySameOrigin, (req, res) => {

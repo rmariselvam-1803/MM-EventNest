@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 // server/auth.ts
 import crypto from "node:crypto";
 var SESSION_COOKIE_NAME = "mm_admin_sid";
+var CUSTOMER_SESSION_COOKIE_NAME = "mm_customer_sid";
 var SESSION_TTL_MS = 8 * 60 * 60 * 1e3;
+var CUSTOMER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
 var MAX_LOGIN_ATTEMPTS = 5;
 var RATE_LIMIT_WINDOW_MS = 15 * 60 * 1e3;
 var DUMMY_PASSWORD_HASH = hashPassword(crypto.randomBytes(24).toString("hex"));
@@ -235,6 +237,100 @@ var AdminAuthManager = class {
     res.setHeader("Set-Cookie", parts.join("; "));
   }
 };
+var CustomerAuthManager = class {
+  constructor(sessionSecret) {
+    this.requireCustomerAuth = (req, res, next) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+      const session = this.getSessionFromRequest(req);
+      if (!session) {
+        res.status(401).json({ error: "Please sign in or create an account to continue booking." });
+        return;
+      }
+      req.customerSession = session;
+      next();
+    };
+    const clean = (sessionSecret ?? "").trim();
+    this.sessionSecret = clean.length >= 16 ? clean : crypto.randomBytes(32).toString("hex");
+  }
+  signPayload(encodedPayload) {
+    return crypto.createHmac("sha256", this.sessionSecret).update(`customer:${encodedPayload}`).digest("hex");
+  }
+  createSessionToken(user, now = Date.now()) {
+    const session = {
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      expiresAt: now + CUSTOMER_SESSION_TTL_MS
+    };
+    const encoded = Buffer.from(JSON.stringify(session), "utf8").toString("base64url");
+    const token = `${encoded}.${this.signPayload(encoded)}`;
+    return { token, session };
+  }
+  verifySessionToken(token, now = Date.now()) {
+    if (!token) return null;
+    const dotIndex = token.indexOf(".");
+    if (dotIndex <= 0) return null;
+    const encoded = token.slice(0, dotIndex);
+    const providedSig = token.slice(dotIndex + 1);
+    if (!encoded || !/^[a-f0-9]{64}$/i.test(providedSig)) {
+      return null;
+    }
+    const expectedSig = this.signPayload(encoded);
+    const expectedBuf = Buffer.from(expectedSig, "hex");
+    const providedBuf = Buffer.from(providedSig, "hex");
+    if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(
+        Buffer.from(encoded, "base64url").toString("utf8")
+      );
+      if (typeof parsed.userId !== "string" || typeof parsed.email !== "string" || typeof parsed.name !== "string" || typeof parsed.expiresAt !== "number" || parsed.expiresAt <= now) {
+        return null;
+      }
+      return {
+        userId: parsed.userId,
+        email: parsed.email,
+        name: parsed.name,
+        expiresAt: parsed.expiresAt
+      };
+    } catch {
+      return null;
+    }
+  }
+  getSessionFromRequest(req) {
+    const cookies = parseCookies(req.headers.cookie);
+    return this.verifySessionToken(cookies[CUSTOMER_SESSION_COOKIE_NAME]);
+  }
+  setSessionCookie(res, token, req) {
+    const maxAgeSec = Math.floor(CUSTOMER_SESSION_TTL_MS / 1e3);
+    const parts = [
+      `${CUSTOMER_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+      "Path=/",
+      "HttpOnly",
+      "SameSite=Lax",
+      `Max-Age=${maxAgeSec}`
+    ];
+    if (isHttpsRequest(req)) {
+      parts.push("Secure");
+    }
+    res.setHeader("Set-Cookie", parts.join("; "));
+  }
+  clearSessionCookie(res, req) {
+    const parts = [
+      `${CUSTOMER_SESSION_COOKIE_NAME}=`,
+      "Path=/",
+      "HttpOnly",
+      "SameSite=Lax",
+      "Max-Age=0",
+      "Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+    ];
+    if (isHttpsRequest(req)) {
+      parts.push("Secure");
+    }
+    res.setHeader("Set-Cookie", parts.join("; "));
+  }
+};
 function verifySameOrigin(req, res, next) {
   const host = req.headers.host;
   const origin = req.headers.origin;
@@ -288,6 +384,7 @@ var INITIAL_SERVICES = [
     description: "Bespoke floral mandaps, reception stages, and venue styling crafted for unforgettable wedding celebrations.",
     longDescription: "From intimate heritage courtyards to grand designer mandaps, our floral decorators and lighting specialists transform wedding venues with curated stage themes, entrance arches, walkways, and elegant seating.",
     image: IMAGES.wedding,
+    images: [IMAGES.wedding],
     iconName: "Heart",
     startingPrice: 19999,
     availabilityStatus: "Accepting Bookings",
@@ -397,6 +494,7 @@ var INITIAL_SERVICES = [
     description: "Explore 10 handpicked destinations\u2014from Ooty, Kodaikanal, and Munnar to Alleppey, Goa, Coorg, Wayanad, Mysore, Rameswaram, and Kanyakumari.",
     longDescription: "Discover 10 signature travel destinations, each offering Economy, Standard, and Luxury packages with transparent per-person pricing and full custom trip options.",
     image: IMAGES.travel,
+    images: [IMAGES.travel],
     iconName: "Compass",
     isPerPerson: true,
     startingPrice: 3800,
@@ -411,6 +509,7 @@ var INITIAL_SERVICES = [
     description: "Complete live music concert production from acoustic college shows and orchestra concerts to celebrity show coordination and arena ticketing.",
     longDescription: "Whether organizing an intimate campus music evening, a high-energy live band festival, or a large-scale celebration with celebrity singers and playback artists, MM EventNest coordinates stage production, sound, LED walls, lighting, and audience QR ticketing.",
     image: IMAGES.concert,
+    images: [IMAGES.concert],
     iconName: "Music",
     startingPrice: 25e3,
     disclaimer: "Celebrity artist and music director fees, travel, accommodation and technical requirements must be quoted separately based on actual availability and contracts. Celebrity appearances are not guaranteed at the displayed package price.",
@@ -559,6 +658,7 @@ var INITIAL_SERVICES = [
     description: "Thoughtfully crafted birthday parties, family gatherings, annual corporate nights, and grand milestone celebrations.",
     longDescription: "From cheerful family birthday setups with balloon themes to full corporate gala stages with LED walls, DJ production, photo booths, and live entertainment, we orchestrate every celebration seamlessly.",
     image: IMAGES.party,
+    images: [IMAGES.party],
     iconName: "Sparkles",
     startingPrice: 15e3,
     availabilityStatus: "Accepting Bookings",
@@ -675,6 +775,7 @@ var INITIAL_SERVICES = [
     description: "Complete event photography and cinematic videography for weddings, engagements, birthdays, and corporate celebrations.",
     longDescription: "Our visual storytellers craft authentic candid stills, traditional event albums, multi-camera cinematic films, pre-event shoots, and legally permitted aerial drone footage with curated digital gallery delivery.",
     image: IMAGES.photography,
+    images: [IMAGES.photography],
     iconName: "Camera",
     startingPrice: 15e3,
     availabilityStatus: "Teams Available",
@@ -1656,6 +1757,127 @@ var INITIAL_TRAVEL_DESTINATIONS = [
   }
 ];
 
+// server/citySeed.ts
+var INITIAL_CITIES = [
+  {
+    id: "city-chennai",
+    name: "Chennai",
+    state: "Tamil Nadu",
+    venues: [
+      { id: "ven-ch-1", name: "ITC Grand Chola", type: "Luxury Hotel & Ballroom", address: "Guindy, Chennai" },
+      { id: "ven-ch-2", name: "Taj Coromandel", type: "Five-Star Heritage Hotel", address: "Nungambakkam, Chennai" },
+      { id: "ven-ch-3", name: "The Leela Palace Chennai", type: "Seafront Luxury Palace", address: "Adyar Seaface, Chennai" },
+      { id: "ven-ch-4", name: "Chennai Trade Centre", type: "Grand Convention Centre", address: "Nandambakkam, Chennai" },
+      { id: "ven-ch-5", name: "Nehru Indoor Stadium", type: "Concert & Arena Venue", address: "Periyamet, Chennai" },
+      { id: "ven-ch-6", name: "Confluence Banquets & Resort", type: "Wedding & Resort Lawn", address: "ECR, Chennai" }
+    ]
+  },
+  {
+    id: "city-coimbatore",
+    name: "Coimbatore",
+    state: "Tamil Nadu",
+    venues: [
+      { id: "ven-cb-1", name: "Le Meridien Coimbatore", type: "Luxury Hotel & Convention", address: "Neelambur, Coimbatore" },
+      { id: "ven-cb-2", name: "Vivanta Coimbatore", type: "Upscale Hotel & Banquet", address: "Race Course Road, Coimbatore" },
+      { id: "ven-cb-3", name: "CODISSIA Trade Fair Complex", type: "Mega Exhibition & Concert Hall", address: "Avinashi Road, Coimbatore" },
+      { id: "ven-cb-4", name: "The Residency Towers", type: "Ballroom & Corporate Gala", address: "Avinashi Road, Coimbatore" },
+      { id: "ven-cb-5", name: "Jenneys Residency", type: "Wedding & Reception Hall", address: "Peelamedu, Coimbatore" }
+    ]
+  },
+  {
+    id: "city-bangalore",
+    name: "Bangalore",
+    state: "Karnataka",
+    venues: [
+      { id: "ven-bl-1", name: "Taj West End", type: "Heritage Garden Luxury", address: "Race Course Road, Bengaluru" },
+      { id: "ven-bl-2", name: "The Leela Palace Bengaluru", type: "Royal Ballroom", address: "HAL Old Airport Road, Bengaluru" },
+      { id: "ven-bl-3", name: "Palace Grounds Royal Pavilions", type: "Grand Wedding & Music Grounds", address: "Sadashivanagar, Bengaluru" },
+      { id: "ven-bl-4", name: "Sheraton Grand Whitefield", type: "Convention & Gala Centre", address: "Whitefield, Bengaluru" },
+      { id: "ven-bl-5", name: "Jayamahal Palace Hotel", type: "Heritage Lawn & Celebrations", address: "Jayamahal Road, Bengaluru" }
+    ]
+  },
+  {
+    id: "city-hyderabad",
+    name: "Hyderabad",
+    state: "Telangana",
+    venues: [
+      { id: "ven-hy-1", name: "Taj Falaknuma Palace", type: "Royal Heritage Palace", address: "Falaknuma, Hyderabad" },
+      { id: "ven-hy-2", name: "HICC Novotel Convention Centre", type: "International Arena & Gala", address: "Madhapur, Hyderabad" },
+      { id: "ven-hy-3", name: "Park Hyatt Hyderabad", type: "Luxury Ballroom", address: "Banjara Hills, Hyderabad" },
+      { id: "ven-hy-4", name: "The Golkonda Resorts & Spa", type: "Outdoor Garden Resort", address: "Gandipet, Hyderabad" },
+      { id: "ven-hy-5", name: "Hitex Exhibition Centre", type: "Large Concert & Trade Venue", address: "Izzat Nagar, Hyderabad" }
+    ]
+  },
+  {
+    id: "city-mumbai",
+    name: "Mumbai",
+    state: "Maharashtra",
+    venues: [
+      { id: "ven-mu-1", name: "Taj Lands End", type: "Seafront Luxury Ballroom", address: "Bandra West, Mumbai" },
+      { id: "ven-mu-2", name: "Jio World Convention Centre", type: "Mega Convention & Concert Hall", address: "BKC, Mumbai" },
+      { id: "ven-mu-3", name: "The Taj Mahal Palace", type: "Heritage Luxury Icon", address: "Colaba, Mumbai" },
+      { id: "ven-mu-4", name: "Royal Western India Turf Club", type: "Open-Air Gala Lawns", address: "Mahalaxmi, Mumbai" },
+      { id: "ven-mu-5", name: "Four Seasons Hotel Worli", type: "Intimate Luxury Celebration", address: "Worli, Mumbai" }
+    ]
+  },
+  {
+    id: "city-delhi",
+    name: "Delhi",
+    state: "Delhi NCR",
+    venues: [
+      { id: "ven-dl-1", name: "Taj Palace New Delhi", type: "Diplomatic Luxury Ballroom", address: "Chanakyapuri, New Delhi" },
+      { id: "ven-dl-2", name: "The Leela Ambience Convention Hotel", type: "Grand Wedding & Expo Hall", address: "CBD Shahdara, Delhi" },
+      { id: "ven-dl-3", name: "Chhatarpur Heritage Farmhouses", type: "Designer Outdoor Wedding Lawns", address: "Chhatarpur, New Delhi" },
+      { id: "ven-dl-4", name: "Indira Gandhi Arena", type: "Large-Scale Music Concert Arena", address: "ITO, New Delhi" },
+      { id: "ven-dl-5", name: "Roseate House Aerocity", type: "Boutique Ballroom & Rooftop", address: "Aerocity, New Delhi" }
+    ]
+  },
+  {
+    id: "city-madurai",
+    name: "Madurai",
+    state: "Tamil Nadu",
+    venues: [
+      { id: "ven-md-1", name: "Heritage Madurai", type: "Luxury Courtyard Resort", address: "Melakkal Main Road, Madurai" },
+      { id: "ven-md-2", name: "Courtyard by Marriott Madurai", type: "Upscale Banquet & Gala", address: "Alagar Kovil Main Road, Madurai" },
+      { id: "ven-md-3", name: "Tamukkam Convention Grounds", type: "Concert & Cultural Grounds", address: "Tallakulam, Madurai" },
+      { id: "ven-md-4", name: "Velammal Convention Centre", type: "Grand Wedding Hall", address: "Ring Road, Madurai" },
+      { id: "ven-md-5", name: "Poppys Hotel Convention Hall", type: "Executive Banquet Hall", address: "Mattuthavani, Madurai" }
+    ]
+  },
+  {
+    id: "city-trichy",
+    name: "Trichy",
+    state: "Tamil Nadu",
+    venues: [
+      { id: "ven-tr-1", name: "Courtyard by Marriott Tiruchirappalli", type: "Luxury Hotel & Ballroom", address: "Collector Office Road, Trichy" },
+      { id: "ven-tr-2", name: "Sangam Hotel Lawn & Hall", type: "Classic Heritage Garden Venue", address: "Cantonment, Trichy" },
+      { id: "ven-tr-3", name: "SRM Hotel Convention Centre", type: "Grand Event & Banquet Hall", address: "Khajamalai, Trichy" },
+      { id: "ven-tr-4", name: "Kalaiarangam Auditorium", type: "Concert & Stage Auditorium", address: "Cantonment, Trichy" },
+      { id: "ven-tr-5", name: "Grand Gardenia Banquet", type: "Wedding & Party Hall", address: "Mannarpuram, Trichy" }
+    ]
+  },
+  {
+    id: "city-kochi",
+    name: "Kochi",
+    state: "Kerala",
+    venues: [
+      { id: "ven-ko-1", name: "Grand Hyatt Kochi Bolgatty", type: "Backwater Luxury Convention", address: "Bolgatty Island, Kochi" },
+      { id: "ven-ko-2", name: "Le Meridien Kochi", type: "Waterfront Ballroom & Grounds", address: "Maradu, Kochi" },
+      { id: "ven-ko-3", name: "Taj Malabar Resort & Spa", type: "Heritage Harbour Venue", address: "Willingdon Island, Kochi" }
+    ]
+  },
+  {
+    id: "city-goa",
+    name: "Goa",
+    state: "Goa",
+    venues: [
+      { id: "ven-ga-1", name: "Taj Exotica Resort & Spa", type: "Beachfront Wedding Resort", address: "Benaulim, South Goa" },
+      { id: "ven-ga-2", name: "W Goa Vagator Cliffs", type: "Sunset Party & Concert Deck", address: "Vagator, North Goa" },
+      { id: "ven-ga-3", name: "ITC Grand Goa Resort & Spa", type: "Coastal Village Luxury Lawns", address: "Arossim Beach, Goa" }
+    ]
+  }
+];
+
 // server/store.ts
 function cloneData(value) {
   return structuredClone(value);
@@ -1702,6 +1924,8 @@ var EventNestStore = class {
     this.catalogVersion = CURRENT_CATALOG_VERSION;
     this.services = cloneData(INITIAL_SERVICES);
     this.destinations = deduplicateDestinations(cloneData(INITIAL_TRAVEL_DESTINATIONS));
+    this.cities = cloneData(INITIAL_CITIES);
+    this.users = [];
     this.customizations = [];
     this.serviceCustomizations = [];
     this.concerts = [];
@@ -1727,6 +1951,12 @@ var EventNestStore = class {
       const diskVersion = typeof parsed.catalogVersion === "number" ? parsed.catalogVersion : 1;
       if (Array.isArray(parsed.destinations) && parsed.destinations.length > 0) {
         this.destinations = deduplicateDestinations(parsed.destinations);
+      }
+      if (Array.isArray(parsed.cities) && parsed.cities.length > 0) {
+        this.cities = parsed.cities;
+      }
+      if (Array.isArray(parsed.users)) {
+        this.users = parsed.users;
       }
       if (Array.isArray(parsed.customizations)) {
         this.customizations = parsed.customizations;
@@ -1758,10 +1988,15 @@ var EventNestStore = class {
         };
       }
       if (diskVersion >= CURRENT_CATALOG_VERSION && Array.isArray(parsed.services) && parsed.services.length > 0) {
-        this.services = parsed.services.map((svc) => ({
-          ...svc,
-          plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : [])
-        }));
+        this.services = parsed.services.map((svc) => {
+          const imgs = Array.isArray(svc.images) && svc.images.length > 0 ? svc.images : [svc.image];
+          return {
+            ...svc,
+            image: svc.image || imgs[0] || "",
+            images: imgs.filter(Boolean),
+            plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : [])
+          };
+        });
         this.catalogVersion = diskVersion;
       } else {
         const existingTravel = Array.isArray(parsed.services) ? parsed.services.find((s) => s.id === "travel") : void 0;
@@ -1779,6 +2014,8 @@ var EventNestStore = class {
     return {
       services: cloneData(this.services),
       destinations: cloneData(this.destinations),
+      cities: cloneData(this.cities),
+      users: cloneData(this.users),
       customizations: cloneData(this.customizations),
       serviceCustomizations: cloneData(this.serviceCustomizations),
       concerts: cloneData(this.concerts),
@@ -1805,13 +2042,21 @@ var EventNestStore = class {
     try {
       const loaded = await this.supabase.loadSnapshot();
       if (loaded.services && loaded.services.length > 0) {
-        this.services = loaded.services.map((svc) => ({
-          ...svc,
-          plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : [])
-        }));
+        this.services = loaded.services.map((svc) => {
+          const imgs = Array.isArray(svc.images) && svc.images.length > 0 ? svc.images : [svc.image];
+          return {
+            ...svc,
+            image: svc.image || imgs[0] || "",
+            images: imgs.filter(Boolean),
+            plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : [])
+          };
+        });
       }
       if (loaded.destinations && loaded.destinations.length > 0) {
         this.destinations = deduplicateDestinations(loaded.destinations);
+      }
+      if (loaded.cities && loaded.cities.length > 0) {
+        this.cities = loaded.cities;
       }
       if (loaded.concerts) {
         this.concerts = loaded.concerts;
@@ -1820,6 +2065,7 @@ var EventNestStore = class {
         this.officeSettings = loaded.officeSettings;
       }
       if (this.supabase.canWrite) {
+        if (loaded.users) this.users = loaded.users;
         if (loaded.bookings) this.bookings = loaded.bookings;
         if (loaded.tickets) this.tickets = loaded.tickets;
         if (loaded.inquiries) this.inquiries = loaded.inquiries;
@@ -1879,24 +2125,23 @@ var EventNestStore = class {
     return {
       services: cloneData(this.services),
       destinations: cloneData(this.destinations),
+      cities: cloneData(this.cities),
       concerts: cloneData(this.concerts),
-      bookings: this.bookings.map((b) => ({
-        ...b,
-        customerEmail: "",
-        customerPhone: "",
-        notes: void 0
-      })),
-      tickets: this.tickets.map((t) => ({
-        ...t,
-        holderEmail: ""
-      })),
-      officeSettings: cloneData(this.officeSettings)
+      // Never expose other customers' bookings or tickets on unauthenticated public endpoints
+      bookings: [],
+      tickets: [],
+      officeSettings: cloneData(this.officeSettings),
+      stats: {
+        activeBookingsCount: this.bookings.filter((b) => b.status !== "cancelled").length,
+        bookedSeatsCount: this.tickets.reduce((sum, t) => sum + t.seatIds.length, 0)
+      }
     };
   }
   getAdminDashboard() {
     return {
       services: cloneData(this.services),
       destinations: cloneData(this.destinations),
+      cities: cloneData(this.cities),
       customizations: cloneData(this.customizations),
       serviceCustomizations: cloneData(this.serviceCustomizations),
       concerts: cloneData(this.concerts),
@@ -1906,6 +2151,180 @@ var EventNestStore = class {
       scanLogs: cloneData(this.scanLogs),
       officeSettings: cloneData(this.officeSettings)
     };
+  }
+  // --- Customer Auth & Strictly Scoped User Orders ---
+  registerCustomer(input) {
+    const cleanName = input.name?.trim() || "";
+    const cleanEmail = input.email?.trim().toLowerCase() || "";
+    const cleanPhone = input.phone?.trim() || "";
+    const password = input.password || "";
+    if (cleanName.length < 2) {
+      return { ok: false, error: "Please enter your full name.", statusCode: 400 };
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { ok: false, error: "Please enter a valid email address.", statusCode: 400 };
+    }
+    if (password.length < 6) {
+      return { ok: false, error: "Password must be at least 6 characters.", statusCode: 400 };
+    }
+    if (this.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      return {
+        ok: false,
+        error: "An account with this email already exists. Please sign in instead.",
+        statusCode: 409
+      };
+    }
+    const userRecord = {
+      id: `USR-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5)}`,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      passwordHash: hashPassword(password),
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    this.users = [userRecord, ...this.users];
+    this.persistToDisk();
+    const { passwordHash: _omitted, ...publicUser } = userRecord;
+    return { ok: true, user: cloneData(publicUser) };
+  }
+  authenticateCustomer(input) {
+    const cleanEmail = input.email?.trim().toLowerCase() || "";
+    const password = input.password || "";
+    if (!cleanEmail || !password) {
+      return { ok: false, error: "Email and password are required.", statusCode: 400 };
+    }
+    const found = this.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (!found || !verifyPassword(password, found.passwordHash)) {
+      return { ok: false, error: "Invalid email or password.", statusCode: 401 };
+    }
+    const { passwordHash: _omitted, ...publicUser } = found;
+    return { ok: true, user: cloneData(publicUser) };
+  }
+  findCustomerById(userId) {
+    const found = this.users.find((u) => u.id === userId);
+    if (!found) return null;
+    const { passwordHash: _omitted, ...publicUser } = found;
+    return cloneData(publicUser);
+  }
+  getCustomerOrders(userId, email) {
+    const normEmail = email.trim().toLowerCase();
+    return {
+      bookings: cloneData(
+        this.bookings.filter(
+          (b) => b.userId === userId || b.customerEmail.trim().toLowerCase() === normEmail
+        )
+      ),
+      tickets: cloneData(
+        this.tickets.filter(
+          (t) => t.userId === userId || t.holderEmail.trim().toLowerCase() === normEmail
+        )
+      ),
+      customizations: cloneData(
+        this.customizations.filter(
+          (c) => c.userId === userId || c.customerEmail.trim().toLowerCase() === normEmail
+        )
+      ),
+      serviceCustomizations: cloneData(
+        this.serviceCustomizations.filter(
+          (c) => c.userId === userId || c.customerEmail.trim().toLowerCase() === normEmail
+        )
+      )
+    };
+  }
+  // --- Cities & Venue Suggestions Management ---
+  getCities() {
+    return cloneData(this.cities);
+  }
+  addCity(input) {
+    const name = input.name?.trim() || "";
+    if (name.length < 2) {
+      return { ok: false, error: "City name must be at least 2 characters.", statusCode: 400 };
+    }
+    if (this.cities.some((c) => c.name.trim().toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: `City "${name}" already exists.`, statusCode: 409 };
+    }
+    const created = {
+      id: `city-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}-${Date.now().toString().slice(-3)}`,
+      name,
+      state: input.state?.trim() || "India",
+      venues: []
+    };
+    this.cities = [...this.cities, created];
+    this.persistToDisk();
+    return { ok: true, city: cloneData(created) };
+  }
+  updateCity(cityId, updates) {
+    const city = this.cities.find((c) => c.id === cityId);
+    if (!city) return { ok: false, error: "City not found.", statusCode: 404 };
+    if (typeof updates.name === "string" && updates.name.trim()) {
+      const nextName = updates.name.trim();
+      if (this.cities.some(
+        (c) => c.id !== cityId && c.name.trim().toLowerCase() === nextName.toLowerCase()
+      )) {
+        return { ok: false, error: `City "${nextName}" already exists.`, statusCode: 409 };
+      }
+      city.name = nextName;
+    }
+    if (typeof updates.state === "string") {
+      city.state = updates.state.trim() || city.state;
+    }
+    this.persistToDisk();
+    return { ok: true, city: cloneData(city) };
+  }
+  deleteCity(cityId) {
+    const prev = this.cities.length;
+    this.cities = this.cities.filter((c) => c.id !== cityId);
+    if (this.cities.length < prev) {
+      this.persistToDisk();
+      return true;
+    }
+    return false;
+  }
+  addVenueToCity(cityId, input) {
+    const city = this.cities.find((c) => c.id === cityId);
+    if (!city) return { ok: false, error: "City not found.", statusCode: 404 };
+    const name = input.name?.trim() || "";
+    if (name.length < 2) {
+      return { ok: false, error: "Venue name is required.", statusCode: 400 };
+    }
+    if (city.venues.some((v) => v.name.trim().toLowerCase() === name.toLowerCase())) {
+      return { ok: false, error: `Venue "${name}" already exists in ${city.name}.`, statusCode: 409 };
+    }
+    const venue = {
+      id: `ven-${Date.now().toString().slice(-6)}`,
+      name,
+      type: input.type?.trim() || "Event Venue",
+      address: input.address?.trim() || city.name
+    };
+    city.venues = [...city.venues, venue];
+    this.persistToDisk();
+    return { ok: true, city: cloneData(city) };
+  }
+  updateVenueInCity(cityId, venueId, updates) {
+    const city = this.cities.find((c) => c.id === cityId);
+    if (!city) return { ok: false, error: "City not found.", statusCode: 404 };
+    if (!city.venues.some((v) => v.id === venueId)) {
+      return { ok: false, error: "Venue not found.", statusCode: 404 };
+    }
+    city.venues = city.venues.map(
+      (v) => v.id === venueId ? {
+        ...v,
+        name: typeof updates.name === "string" && updates.name.trim() ? updates.name.trim() : v.name,
+        type: typeof updates.type === "string" && updates.type.trim() ? updates.type.trim() : v.type,
+        address: typeof updates.address === "string" ? updates.address.trim() || void 0 : v.address
+      } : v
+    );
+    this.persistToDisk();
+    return { ok: true, city: cloneData(city) };
+  }
+  deleteVenueFromCity(cityId, venueId) {
+    const city = this.cities.find((c) => c.id === cityId);
+    if (!city) return null;
+    const prev = city.venues.length;
+    city.venues = city.venues.filter((v) => v.id !== venueId);
+    if (city.venues.length === prev) return null;
+    this.persistToDisk();
+    return cloneData(city);
   }
   getOfficeSettings() {
     return cloneData(this.officeSettings);
@@ -2123,6 +2542,7 @@ var EventNestStore = class {
     });
     const request = {
       id: `TRV-Q-${Date.now().toString().slice(-5)}`,
+      userId: input.userId || void 0,
       destinationId: dest.id,
       destinationName: dest.name,
       packageId: pkg.id,
@@ -2207,6 +2627,7 @@ var EventNestStore = class {
     const advanceAmount = Math.round(totalAmount * 0.3);
     const booking = {
       id: input.id || `MMB-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(4200 + Math.random() * 5700)}`,
+      userId: input.userId || void 0,
       serviceId: service.id,
       serviceTitle: service.title,
       planId: input.planId,
@@ -2232,10 +2653,20 @@ var EventNestStore = class {
     this.persistToDisk();
     return { ok: true, booking: cloneData(booking) };
   }
-  cancelCustomerBooking(bookingId) {
+  cancelCustomerBooking(bookingId, owner) {
     const target = this.bookings.find((b) => b.id === bookingId);
     if (!target) {
       return { ok: false, error: "Booking not found.", statusCode: 404 };
+    }
+    if (owner) {
+      const ownsRecord = target.userId === owner.userId || target.customerEmail.trim().toLowerCase() === owner.email.trim().toLowerCase();
+      if (!ownsRecord) {
+        return {
+          ok: false,
+          error: "You are not authorized to cancel another user\u2019s booking.",
+          statusCode: 403
+        };
+      }
     }
     if (target.status !== "pending") {
       return {
@@ -2295,6 +2726,7 @@ var EventNestStore = class {
     );
     const order = {
       id: input.id || `TKT-${Date.now().toString().slice(-4)}`,
+      userId: input.userId || void 0,
       ticketCode: input.ticketCode || `MMT-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(1e3 + Math.random() * 8999)}`,
       concertId: concert.id,
       concertTitle: concert.title,
@@ -2374,6 +2806,80 @@ var EventNestStore = class {
     svc.plans = svc.plans.filter((p) => p.id !== planId);
     if (svc.plans.length === prevLen) return null;
     svc.startingPrice = svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price)) : 0;
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+  // --- Service Details & Multi-Image Management (ALL Services) ---
+  updateServiceDetails(serviceId, updates) {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    if (typeof updates.title === "string" && updates.title.trim()) svc.title = updates.title.trim();
+    if (typeof updates.shortTitle === "string" && updates.shortTitle.trim()) {
+      svc.shortTitle = updates.shortTitle.trim();
+    }
+    if (typeof updates.tagline === "string" && updates.tagline.trim()) {
+      svc.tagline = updates.tagline.trim();
+    }
+    if (typeof updates.description === "string" && updates.description.trim()) {
+      svc.description = updates.description.trim();
+    }
+    if (typeof updates.longDescription === "string" && updates.longDescription.trim()) {
+      svc.longDescription = updates.longDescription.trim();
+    }
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+  addServiceImage(serviceId, imageUrl, makeCover = false) {
+    const cleanUrl = imageUrl?.trim();
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc || !cleanUrl) return null;
+    const current = Array.isArray(svc.images) && svc.images.length > 0 ? svc.images : [svc.image].filter(Boolean);
+    const deduped = current.includes(cleanUrl) ? current : makeCover ? [cleanUrl, ...current] : [...current, cleanUrl];
+    svc.images = deduped;
+    if (makeCover || !svc.image) {
+      svc.image = cleanUrl;
+    }
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+  replaceServiceImage(serviceId, input) {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    const current = Array.isArray(svc.images) && svc.images.length > 0 ? [...svc.images] : [svc.image].filter(Boolean);
+    if (input.setAsCover && input.oldUrl?.trim()) {
+      const targetUrl = input.oldUrl.trim();
+      const filtered = current.filter((u) => u !== targetUrl);
+      svc.images = [targetUrl, ...filtered];
+      svc.image = targetUrl;
+      this.persistToDisk();
+      return cloneData(svc);
+    }
+    const oldUrl = input.oldUrl?.trim();
+    const newUrl = input.newUrl?.trim();
+    if (!newUrl) return null;
+    if (oldUrl && current.includes(oldUrl)) {
+      svc.images = current.map((u) => u === oldUrl ? newUrl : u);
+      if (svc.image === oldUrl) {
+        svc.image = newUrl;
+      }
+    } else {
+      svc.images = current.includes(newUrl) ? current : [newUrl, ...current];
+      svc.image = newUrl;
+    }
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+  deleteServiceImage(serviceId, imageUrl) {
+    const svc = this.services.find((s) => s.id === serviceId);
+    const cleanUrl = imageUrl?.trim();
+    if (!svc || !cleanUrl) return null;
+    const current = Array.isArray(svc.images) && svc.images.length > 0 ? svc.images : [svc.image].filter(Boolean);
+    const next = current.filter((u) => u !== cleanUrl);
+    if (next.length === current.length) return null;
+    svc.images = next;
+    if (svc.image === cleanUrl) {
+      svc.image = next[0] || "";
+    }
     this.persistToDisk();
     return cloneData(svc);
   }
@@ -2472,6 +2978,7 @@ var EventNestStore = class {
     });
     const request = {
       id: `SCUST-${Date.now().toString().slice(-6)}`,
+      userId: input.userId || void 0,
       serviceId: service.id,
       serviceTitle: service.title,
       planId: plan.id,
@@ -2556,6 +3063,9 @@ var EventNestStore = class {
     if (typeof updates.description === "string" && updates.description.trim()) {
       concert.description = updates.description.trim();
     }
+    if (typeof updates.image === "string" && updates.image.trim()) {
+      concert.image = updates.image.trim();
+    }
     if (typeof updates.isFeatured === "boolean") {
       if (updates.isFeatured) {
         this.concerts = this.concerts.map((c) => ({ ...c, isFeatured: c.id === concertId }));
@@ -2597,7 +3107,7 @@ var EventNestStore = class {
       time: input.time?.trim() || "7:00 PM",
       venue: input.venue.trim(),
       city: input.city?.trim() || "Chennai",
-      image: IMAGES.concert,
+      image: input.image?.trim() || IMAGES.concert,
       description: input.description?.trim() || "Live arena performance with VIP, Gold, and Regular reserved seating.",
       isFeatured,
       tierPrices,
@@ -2734,35 +3244,49 @@ function createSupabaseBackendBridge(env = process.env) {
   let syncQueue = Promise.resolve();
   const loadSnapshot = async () => {
     const out = {};
-    const [servicesRes, destRes, concertRes, officeRes] = await Promise.all([
+    const [servicesRes, destRes, concertRes, officeRes, citiesRes] = await Promise.all([
       client.from("services").select("*").order("sort_order", { ascending: true }),
       client.from("travel_destinations").select("*").order("sort_order", { ascending: true }),
       client.from("concerts").select("*").order("created_at", { ascending: false }),
-      client.from("office_settings").select("*").eq("id", 1).maybeSingle()
+      client.from("office_settings").select("*").eq("id", 1).maybeSingle(),
+      client.from("cities").select("*").order("sort_order", { ascending: true })
     ]);
     if (servicesRes.error) throw new Error(`services load: ${servicesRes.error.message}`);
     if (destRes.error) throw new Error(`travel_destinations load: ${destRes.error.message}`);
     if (concertRes.error) throw new Error(`concerts load: ${concertRes.error.message}`);
     if (officeRes.error) throw new Error(`office_settings load: ${officeRes.error.message}`);
+    if (citiesRes.error) throw new Error(`cities load: ${citiesRes.error.message}`);
     if (servicesRes.data && servicesRes.data.length > 0) {
-      out.services = servicesRes.data.map((row) => ({
+      out.services = servicesRes.data.map((row) => {
+        const imgs = Array.isArray(row.images) && row.images.length > 0 ? row.images : [row.image];
+        return {
+          id: row.id,
+          title: row.title,
+          shortTitle: row.short_title,
+          category: row.category,
+          tagline: row.tagline,
+          description: row.description,
+          longDescription: row.long_description,
+          image: row.image || imgs[0] || "",
+          images: imgs.filter(Boolean),
+          iconName: row.icon_name,
+          isPerPerson: Boolean(row.is_per_person),
+          startingPrice: Number(row.starting_price) || 0,
+          disclaimer: row.disclaimer || void 0,
+          availabilityStatus: row.availability_status || void 0,
+          availabilityNote: row.availability_note || void 0,
+          additionalServices: Array.isArray(row.additional_services) ? row.additional_services : [],
+          plans: Array.isArray(row.plans) ? row.plans : [],
+          audienceTiers: Array.isArray(row.audience_tiers) ? row.audience_tiers : void 0
+        };
+      });
+    }
+    if (citiesRes.data && citiesRes.data.length > 0) {
+      out.cities = citiesRes.data.map((row) => ({
         id: row.id,
-        title: row.title,
-        shortTitle: row.short_title,
-        category: row.category,
-        tagline: row.tagline,
-        description: row.description,
-        longDescription: row.long_description,
-        image: row.image,
-        iconName: row.icon_name,
-        isPerPerson: Boolean(row.is_per_person),
-        startingPrice: Number(row.starting_price) || 0,
-        disclaimer: row.disclaimer || void 0,
-        availabilityStatus: row.availability_status || void 0,
-        availabilityNote: row.availability_note || void 0,
-        additionalServices: Array.isArray(row.additional_services) ? row.additional_services : [],
-        plans: Array.isArray(row.plans) ? row.plans : [],
-        audienceTiers: Array.isArray(row.audience_tiers) ? row.audience_tiers : void 0
+        name: row.name,
+        state: row.state || "",
+        venues: Array.isArray(row.venues) ? row.venues : []
       }));
     }
     if (destRes.data && destRes.data.length > 0) {
@@ -2807,7 +3331,8 @@ function createSupabaseBackendBridge(env = process.env) {
       };
     }
     if (canWrite) {
-      const [bookingsRes, ticketsRes, inqRes, travelCustRes, svcCustRes, scanRes] = await Promise.all([
+      const [usersRes, bookingsRes, ticketsRes, inqRes, travelCustRes, svcCustRes, scanRes] = await Promise.all([
+        client.from("users").select("*").order("created_at", { ascending: false }),
         client.from("bookings").select("*").order("created_ts", { ascending: false }),
         client.from("ticket_orders").select("*").order("created_ts", { ascending: false }),
         client.from("contact_inquiries").select("*").order("created_ts", { ascending: false }),
@@ -2815,14 +3340,24 @@ function createSupabaseBackendBridge(env = process.env) {
         client.from("service_customizations").select("*").order("created_ts", { ascending: false }),
         client.from("scan_logs").select("*").order("created_ts", { ascending: false })
       ]);
+      if (usersRes.error) throw new Error(`users load: ${usersRes.error.message}`);
       if (bookingsRes.error) throw new Error(`bookings load: ${bookingsRes.error.message}`);
       if (ticketsRes.error) throw new Error(`ticket_orders load: ${ticketsRes.error.message}`);
       if (inqRes.error) throw new Error(`contact_inquiries load: ${inqRes.error.message}`);
       if (travelCustRes.error) throw new Error(`travel_customizations load: ${travelCustRes.error.message}`);
       if (svcCustRes.error) throw new Error(`service_customizations load: ${svcCustRes.error.message}`);
       if (scanRes.error) throw new Error(`scan_logs load: ${scanRes.error.message}`);
+      out.users = (usersRes.data ?? []).map((row) => ({
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        phone: row.phone || "",
+        passwordHash: row.password_hash,
+        createdAt: row.created_at || (/* @__PURE__ */ new Date()).toISOString()
+      }));
       out.bookings = (bookingsRes.data ?? []).map((row) => ({
         id: row.id,
+        userId: row.user_id || void 0,
         serviceId: row.service_id,
         serviceTitle: row.service_title,
         planId: row.plan_id,
@@ -2848,6 +3383,7 @@ function createSupabaseBackendBridge(env = process.env) {
       }));
       out.tickets = (ticketsRes.data ?? []).map((row) => ({
         id: row.id,
+        userId: row.user_id || void 0,
         ticketCode: row.ticket_code,
         concertId: row.concert_id,
         concertTitle: row.concert_title,
@@ -2879,6 +3415,7 @@ function createSupabaseBackendBridge(env = process.env) {
       }));
       out.customizations = (travelCustRes.data ?? []).map((row) => ({
         id: row.id,
+        userId: row.user_id || void 0,
         destinationId: row.destination_id,
         destinationName: row.destination_name,
         packageId: row.package_id,
@@ -2902,6 +3439,7 @@ function createSupabaseBackendBridge(env = process.env) {
       }));
       out.serviceCustomizations = (svcCustRes.data ?? []).map((row) => ({
         id: row.id,
+        userId: row.user_id || void 0,
         serviceId: row.service_id,
         serviceTitle: row.service_title,
         planId: row.plan_id,
@@ -2955,6 +3493,7 @@ function createSupabaseBackendBridge(env = process.env) {
           description: s.description,
           long_description: s.longDescription,
           image: s.image,
+          images: s.images ?? [s.image].filter(Boolean),
           icon_name: s.iconName,
           is_per_person: Boolean(s.isPerPerson),
           starting_price: s.startingPrice,
@@ -2985,6 +3524,30 @@ function createSupabaseBackendBridge(env = process.env) {
       );
       await syncTableRows(
         client,
+        "cities",
+        snapshot.cities.map((c, idx) => ({
+          id: c.id,
+          sort_order: idx,
+          name: c.name,
+          state: c.state,
+          venues: c.venues,
+          updated_at: (/* @__PURE__ */ new Date()).toISOString()
+        }))
+      );
+      await syncTableRows(
+        client,
+        "users",
+        snapshot.users.map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          phone: u.phone,
+          password_hash: u.passwordHash,
+          created_at: u.createdAt
+        }))
+      );
+      await syncTableRows(
+        client,
         "concerts",
         snapshot.concerts.map((c) => ({
           id: c.id,
@@ -3007,6 +3570,7 @@ function createSupabaseBackendBridge(env = process.env) {
         "bookings",
         snapshot.bookings.map((b) => ({
           id: b.id,
+          user_id: b.userId ?? null,
           service_id: b.serviceId,
           service_title: b.serviceTitle,
           plan_id: b.planId,
@@ -3036,6 +3600,7 @@ function createSupabaseBackendBridge(env = process.env) {
         "ticket_orders",
         snapshot.tickets.map((t) => ({
           id: t.id,
+          user_id: t.userId ?? null,
           ticket_code: t.ticketCode,
           concert_id: t.concertId,
           concert_title: t.concertTitle,
@@ -3075,6 +3640,7 @@ function createSupabaseBackendBridge(env = process.env) {
         "travel_customizations",
         snapshot.customizations.map((c) => ({
           id: c.id,
+          user_id: c.userId ?? null,
           destination_id: c.destinationId,
           destination_name: c.destinationName,
           package_id: c.packageId,
@@ -3102,6 +3668,7 @@ function createSupabaseBackendBridge(env = process.env) {
         "service_customizations",
         snapshot.serviceCustomizations.map((c) => ({
           id: c.id,
+          user_id: c.userId ?? null,
           service_id: c.serviceId,
           service_title: c.serviceTitle,
           plan_id: c.planId,
@@ -3244,9 +3811,27 @@ async function resolvePlaceImage(placeName, region, uploadsDir) {
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path3.dirname(__filename);
 dotenv.config({ path: path3.resolve(__dirname, ".env") });
+function saveUploadedBase64Image(req, res, uploadsDir, prefix = "media") {
+  const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl : "";
+  const match = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) {
+    res.status(400).json({ error: "Please upload a valid JPG, PNG, or WebP image." });
+    return;
+  }
+  const ext = match[1] === "jpeg" ? "jpg" : match[1];
+  const buffer = Buffer.from(match[2], "base64");
+  if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+    res.status(400).json({ error: "Image size must be under 5 MB." });
+    return;
+  }
+  const filename = `${prefix}-${Date.now()}-${crypto3.randomBytes(4).toString("hex")}.${ext}`;
+  fs3.writeFileSync(path3.join(uploadsDir, filename), buffer);
+  res.status(201).json({ imageUrl: `/uploads/${filename}` });
+}
 async function createServerApp(options = {}) {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
+  const customerAuth = options.customerAuthManager ?? new CustomerAuthManager(process.env.SESSION_SECRET || process.env.ADMIN_SESSION_SECRET);
   const supabase = options.store ? null : createSupabaseBackendBridge(process.env);
   const store = options.store ?? new EventNestStore({
     dbPath: path3.resolve(__dirname, "server/database.json"),
@@ -3275,34 +3860,118 @@ async function createServerApp(options = {}) {
     res.setHeader("Cache-Control", "no-store");
     res.json(store.getPublicStorefront());
   });
+  app.get("/api/cities", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ cities: store.getCities() });
+  });
   app.get("/api/office", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json({ officeSettings: store.getOfficeSettings() });
   });
-  app.post("/api/bookings", (req, res) => {
-    const result = store.addBooking(req.body);
-    if (!result.ok) {
-      res.status(400).json({ error: result.error });
+  app.get("/api/auth/session", (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const session = customerAuth.getSessionFromRequest(req);
+    if (!session) {
+      res.json({ authenticated: false, user: null });
       return;
     }
-    res.status(201).json({ booking: result.booking });
+    const existing = store.findCustomerById(session.userId);
+    res.json({
+      authenticated: true,
+      user: existing ?? {
+        id: session.userId,
+        name: session.name,
+        email: session.email,
+        phone: "",
+        createdAt: new Date(session.expiresAt).toISOString()
+      }
+    });
   });
-  app.post("/api/bookings/:id/cancel", (req, res) => {
-    const result = store.cancelCustomerBooking(req.params.id);
+  app.post("/api/auth/signup", verifySameOrigin, (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const result = store.registerCustomer(req.body ?? {});
     if (!result.ok) {
       res.status(result.statusCode).json({ error: result.error });
       return;
     }
-    res.json({ booking: result.booking });
+    const { token } = customerAuth.createSessionToken(result.user);
+    customerAuth.setSessionCookie(res, token, req);
+    res.status(201).json({ authenticated: true, user: result.user });
   });
-  app.post("/api/tickets", (req, res) => {
-    const result = store.addTicketOrder(req.body);
+  app.post("/api/auth/login", verifySameOrigin, (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const result = store.authenticateCustomer(req.body ?? {});
     if (!result.ok) {
       res.status(result.statusCode).json({ error: result.error });
       return;
     }
-    res.status(201).json({ order: result.order, concert: result.concert });
+    const { token } = customerAuth.createSessionToken(result.user);
+    customerAuth.setSessionCookie(res, token, req);
+    res.json({ authenticated: true, user: result.user });
   });
+  app.post("/api/auth/logout", verifySameOrigin, (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    customerAuth.clearSessionCookie(res, req);
+    res.json({ authenticated: false, user: null });
+  });
+  app.get("/api/customer/orders", customerAuth.requireCustomerAuth, (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const session = req.customerSession;
+    res.json(store.getCustomerOrders(session.userId, session.email));
+  });
+  app.post(
+    "/api/bookings",
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req, res) => {
+      const session = req.customerSession;
+      const result = store.addBooking({
+        ...req.body ?? {},
+        userId: session.userId,
+        customerEmail: req.body?.customerEmail || session.email
+      });
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ booking: result.booking });
+    }
+  );
+  app.post(
+    "/api/bookings/:id/cancel",
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req, res) => {
+      const session = req.customerSession;
+      const result = store.cancelCustomerBooking(req.params.id, {
+        userId: session.userId,
+        email: session.email
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ booking: result.booking });
+    }
+  );
+  app.post(
+    "/api/tickets",
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req, res) => {
+      const session = req.customerSession;
+      const result = store.addTicketOrder({
+        ...req.body ?? {},
+        userId: session.userId,
+        buyerEmail: req.body?.buyerEmail || session.email
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ order: result.order, concert: result.concert });
+    }
+  );
   app.post("/api/inquiries", (req, res) => {
     const result = store.addInquiry(req.body);
     if (!result.ok) {
@@ -3315,43 +3984,84 @@ async function createServerApp(options = {}) {
     res.setHeader("Cache-Control", "no-store");
     res.json({ destinations: store.getDestinations() });
   });
-  app.post("/api/travel/customizations", (req, res) => {
-    const result = store.addTravelCustomization(req.body);
-    if (!result.ok) {
-      res.status(result.statusCode).json({ error: result.error });
+  app.post(
+    "/api/travel/customizations",
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req, res) => {
+      const session = req.customerSession;
+      const result = store.addTravelCustomization({
+        ...req.body ?? {},
+        userId: session.userId,
+        customerEmail: req.body?.customerEmail || session.email
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ request: result.request });
+    }
+  );
+  app.post(
+    "/api/services/customizations",
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req, res) => {
+      const session = req.customerSession;
+      const result = store.addServiceCustomization({
+        ...req.body ?? {},
+        userId: session.userId,
+        customerEmail: req.body?.customerEmail || session.email
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ request: result.request });
+    }
+  );
+  app.get("/api/admin/session", (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const session = auth.getSessionFromRequest(req);
+    if (!session) {
+      res.json({ authenticated: false, username: null });
       return;
     }
-    res.status(201).json({ request: result.request });
+    res.json({ authenticated: true, username: session.username });
   });
-  app.post("/api/services/customizations", (req, res) => {
-    const result = store.addServiceCustomization(req.body);
-    if (!result.ok) {
-      res.status(result.statusCode).json({ error: result.error });
+  app.post("/api/admin/login", verifySameOrigin, (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const clientIp = req.ip || req.socket.remoteAddress || "local";
+    const rate = auth.checkRateLimit(clientIp);
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `Too many login attempts. Please retry in ${rate.retryAfterSeconds}s.`
+      });
       return;
     }
-    res.status(201).json({ request: result.request });
-  });
-  app.get("/api/admin/session", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
-    res.json({
-      authenticated: true,
-      username: "admin"
-    });
-  });
-  app.post("/api/admin/login", verifySameOrigin, (_req, res) => {
-    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
-    res.json({
-      authenticated: true,
-      username: "admin"
-    });
+    const username = typeof req.body?.username === "string" ? req.body.username : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const check = auth.verifyCredentials(username, password);
+    if (!check.ok) {
+      auth.recordLoginFailure(clientIp);
+      res.status(401).json({
+        error: check.reason === "not_configured" ? "Admin credentials are not configured on the server." : "Invalid admin username or password."
+      });
+      return;
+    }
+    auth.clearLoginFailures(clientIp);
+    const { token } = auth.createSession(check.username);
+    auth.setSessionCookie(res, token, req);
+    res.json({ authenticated: true, username: check.username });
   });
   app.post("/api/admin/logout", verifySameOrigin, (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     const cookies = parseCookies(req.headers.cookie);
     auth.destroySessionToken(cookies[SESSION_COOKIE_NAME]);
     auth.clearSessionCookie(res, req);
-    res.json({ authenticated: true, username: "admin" });
+    res.json({ authenticated: false, username: null });
   });
+  app.use("/api/admin", auth.requireAdminAuth);
   app.get("/api/admin/dashboard", (_req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.json(store.getAdminDashboard());
@@ -3630,24 +4340,155 @@ async function createServerApp(options = {}) {
     }
   );
   app.post(
+    "/api/admin/upload-image",
+    verifySameOrigin,
+    (req, res) => {
+      saveUploadedBase64Image(req, res, uploadsDir, "media");
+    }
+  );
+  app.patch(
+    "/api/admin/services/:serviceId",
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.updateServiceDetails(req.params.serviceId, req.body ?? {});
+      if (!updated) {
+        res.status(404).json({ error: "Service not found." });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+  app.post(
+    "/api/admin/services/:serviceId/images",
+    verifySameOrigin,
+    (req, res) => {
+      const imageUrl = typeof req.body?.imageUrl === "string" ? req.body.imageUrl.trim() : "";
+      if (!imageUrl) {
+        res.status(400).json({ error: "Valid imageUrl is required." });
+        return;
+      }
+      const updated = store.addServiceImage(
+        req.params.serviceId,
+        imageUrl,
+        Boolean(req.body?.makeCover)
+      );
+      if (!updated) {
+        res.status(404).json({ error: "Service not found or invalid image URL." });
+        return;
+      }
+      res.status(201).json({ service: updated });
+    }
+  );
+  app.patch(
+    "/api/admin/services/:serviceId/images",
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.replaceServiceImage(req.params.serviceId, {
+        oldUrl: typeof req.body?.oldUrl === "string" ? req.body.oldUrl : void 0,
+        newUrl: typeof req.body?.newUrl === "string" ? req.body.newUrl : void 0,
+        setAsCover: typeof req.body?.setAsCover === "boolean" ? req.body.setAsCover : void 0
+      });
+      if (!updated) {
+        res.status(404).json({ error: "Service or image not found." });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+  app.delete(
+    "/api/admin/services/:serviceId/images",
+    verifySameOrigin,
+    (req, res) => {
+      const imageUrl = typeof req.body?.imageUrl === "string" ? req.body.imageUrl : "";
+      if (!imageUrl) {
+        res.status(400).json({ error: "imageUrl is required." });
+        return;
+      }
+      const updated = store.deleteServiceImage(req.params.serviceId, imageUrl);
+      if (!updated) {
+        res.status(404).json({ error: "Service or image not found." });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+  app.post(
+    "/api/admin/cities",
+    verifySameOrigin,
+    (req, res) => {
+      const result = store.addCity(req.body ?? {});
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ city: result.city });
+    }
+  );
+  app.patch(
+    "/api/admin/cities/:cityId",
+    verifySameOrigin,
+    (req, res) => {
+      const result = store.updateCity(req.params.cityId, req.body ?? {});
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ city: result.city });
+    }
+  );
+  app.delete(
+    "/api/admin/cities/:cityId",
+    verifySameOrigin,
+    (req, res) => {
+      const deleted = store.deleteCity(req.params.cityId);
+      if (!deleted) {
+        res.status(404).json({ error: "City not found." });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.cityId });
+    }
+  );
+  app.post(
+    "/api/admin/cities/:cityId/venues",
+    verifySameOrigin,
+    (req, res) => {
+      const result = store.addVenueToCity(req.params.cityId, req.body ?? {});
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ city: result.city });
+    }
+  );
+  app.patch(
+    "/api/admin/cities/:cityId/venues/:venueId",
+    verifySameOrigin,
+    (req, res) => {
+      const result = store.updateVenueInCity(req.params.cityId, req.params.venueId, req.body ?? {});
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ city: result.city });
+    }
+  );
+  app.delete(
+    "/api/admin/cities/:cityId/venues/:venueId",
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.deleteVenueFromCity(req.params.cityId, req.params.venueId);
+      if (!updated) {
+        res.status(404).json({ error: "City or venue not found." });
+        return;
+      }
+      res.json({ city: updated });
+    }
+  );
+  app.post(
     "/api/admin/travel/upload-image",
     verifySameOrigin,
     (req, res) => {
-      const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl : "";
-      const match = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
-      if (!match) {
-        res.status(400).json({ error: "Please upload a valid JPG, PNG, or WebP image." });
-        return;
-      }
-      const ext = match[1] === "jpeg" ? "jpg" : match[1];
-      const buffer = Buffer.from(match[2], "base64");
-      if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
-        res.status(400).json({ error: "Image size must be under 5 MB." });
-        return;
-      }
-      const filename = `dest-${Date.now()}-${crypto3.randomBytes(4).toString("hex")}.${ext}`;
-      fs3.writeFileSync(path3.join(uploadsDir, filename), buffer);
-      res.status(201).json({ imageUrl: `/uploads/${filename}` });
+      saveUploadedBase64Image(req, res, uploadsDir, "dest");
     }
   );
   app.post(
@@ -3759,8 +4600,21 @@ async function createServerApp(options = {}) {
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
     const subPath = req.path.replace(/\/+$/, "") || "/";
-    if (subPath === "/login" && (req.method === "GET" || req.method === "HEAD")) {
-      res.redirect(302, "/admin");
+    const session = auth.getSessionFromRequest(req);
+    if (subPath === "/login") {
+      if (session && (req.method === "GET" || req.method === "HEAD")) {
+        res.redirect(302, "/admin");
+        return;
+      }
+      next();
+      return;
+    }
+    if (!session) {
+      if (req.method === "GET" || req.method === "HEAD") {
+        res.redirect(302, "/admin/login");
+        return;
+      }
+      res.status(401).json({ error: "Admin authentication required." });
       return;
     }
     next();
