@@ -109,6 +109,7 @@ export interface NewTravelPackageInput {
 }
 
 export interface NewTravelCustomizationInput {
+  userId?: string;
   destinationId: string;
   packageId: string;
   travellers: number;
@@ -1036,6 +1037,7 @@ export class EventNestStore {
 
     const request: TravelCustomizationRequest = {
       id: `TRV-Q-${Date.now().toString().slice(-5)}`,
+      userId: input.userId || undefined,
       destinationId: dest.id,
       destinationName: dest.name,
       packageId: pkg.id,
