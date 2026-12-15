@@ -6,10 +6,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   AdminAuthManager,
+  CustomerAuthManager,
+  CUSTOMER_SESSION_COOKIE_NAME,
   SESSION_COOKIE_NAME,
   loadAdminAuthConfig,
+  loadCustomerAuthConfig,
   parseCookies,
   verifySameOrigin,
+  type CustomerAuthRequest,
 } from './server/auth.ts';
 import { EventNestStore } from './server/store.ts';
 import { createSupabaseBackendBridge } from './server/supabaseDb.ts';
@@ -21,8 +25,32 @@ const __dirname = path.dirname(__filename);
 
 dotenv.config({ path: path.resolve(__dirname, '.env') });
 
+function saveUploadedBase64Image(
+  req: Request,
+  res: Response,
+  uploadsDir: string,
+  prefix = 'media'
+): void {
+  const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
+  const match = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) {
+    res.status(400).json({ error: 'Please upload a valid JPG, PNG, or WebP image.' });
+    return;
+  }
+  const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+    res.status(400).json({ error: 'Image size must be under 5 MB.' });
+    return;
+  }
+  const filename = `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(uploadsDir, filename), buffer);
+  res.status(201).json({ imageUrl: `/uploads/${filename}` });
+}
+
 export interface ServerOptions {
   authManager?: AdminAuthManager;
+  customerAuthManager?: CustomerAuthManager;
   store?: EventNestStore;
   enableVite?: boolean;
   isProduction?: boolean;
@@ -31,6 +59,8 @@ export interface ServerOptions {
 export async function createServerApp(options: ServerOptions = {}): Promise<Express> {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
+  const customerAuth =
+    options.customerAuthManager ?? new CustomerAuthManager(loadCustomerAuthConfig(process.env));
   const supabase = options.store ? null : createSupabaseBackendBridge(process.env);
   const store =
     options.store ??
@@ -69,37 +99,130 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.json(store.getPublicStorefront());
   });
 
+  app.get('/api/cities', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ cities: store.getCities() });
+  });
+
   app.get('/api/office', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ officeSettings: store.getOfficeSettings() });
   });
 
-  app.post('/api/bookings', (req, res) => {
-    const result = store.addBooking(req.body);
-    if (!result.ok) {
-      res.status(400).json({ error: result.error });
+  // Customer Auth & Session APIs
+  app.get('/api/auth/session', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const session = customerAuth.getSessionFromRequest(req);
+    if (!session) {
+      res.json({ authenticated: false, user: null });
       return;
     }
-    res.status(201).json({ booking: result.booking });
+    const existing = store.findCustomerById(session.userId);
+    res.json({
+      authenticated: true,
+      user: existing ?? {
+        id: session.userId,
+        name: session.name,
+        email: session.email,
+        phone: session.phone,
+        createdAt: new Date(session.createdAt).toISOString(),
+      },
+    });
   });
 
-  app.post('/api/bookings/:id/cancel', (req, res) => {
-    const result = store.cancelCustomerBooking(req.params.id);
+  app.post('/api/auth/signup', verifySameOrigin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const result = store.registerCustomer(req.body ?? {});
     if (!result.ok) {
       res.status(result.statusCode).json({ error: result.error });
       return;
     }
-    res.json({ booking: result.booking });
+    const token = customerAuth.issueSessionToken(result.user);
+    customerAuth.setSessionCookie(res, token, req);
+    res.status(201).json({ authenticated: true, user: result.user });
   });
 
-  app.post('/api/tickets', (req, res) => {
-    const result = store.addTicketOrder(req.body);
+  app.post('/api/auth/login', verifySameOrigin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const result = store.authenticateCustomer(req.body ?? {});
     if (!result.ok) {
       res.status(result.statusCode).json({ error: result.error });
       return;
     }
-    res.status(201).json({ order: result.order, concert: result.concert });
+    const token = customerAuth.issueSessionToken(result.user);
+    customerAuth.setSessionCookie(res, token, req);
+    res.json({ authenticated: true, user: result.user });
   });
+
+  app.post('/api/auth/logout', verifySameOrigin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const cookies = parseCookies(req.headers.cookie);
+    customerAuth.destroySessionToken(cookies[CUSTOMER_SESSION_COOKIE_NAME]);
+    customerAuth.clearSessionCookie(res, req);
+    res.json({ authenticated: false, user: null });
+  });
+
+  app.get('/api/customer/orders', customerAuth.requireCustomerAuth, (req: CustomerAuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const session = req.customerSession!;
+    res.json(store.getCustomerOrders(session.userId, session.email));
+  });
+
+  app.post(
+    '/api/bookings',
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req: CustomerAuthRequest, res) => {
+      const session = req.customerSession!;
+      const result = store.addBooking({
+        ...(req.body ?? {}),
+        userId: session.userId,
+        customerEmail: req.body?.customerEmail || session.email,
+      });
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ booking: result.booking });
+    }
+  );
+
+  app.post(
+    '/api/bookings/:id/cancel',
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req: CustomerAuthRequest, res) => {
+      const session = req.customerSession!;
+      const result = store.cancelCustomerBooking(req.params.id, {
+        userId: session.userId,
+        email: session.email,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ booking: result.booking });
+    }
+  );
+
+  app.post(
+    '/api/tickets',
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req: CustomerAuthRequest, res) => {
+      const session = req.customerSession!;
+      const result = store.addTicketOrder({
+        ...(req.body ?? {}),
+        userId: session.userId,
+        buyerEmail: req.body?.buyerEmail || session.email,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ order: result.order, concert: result.concert });
+    }
+  );
 
   app.post('/api/inquiries', (req, res) => {
     const result = store.addInquiry(req.body);
@@ -115,39 +238,66 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.json({ destinations: store.getDestinations() });
   });
 
-  app.post('/api/travel/customizations', (req, res) => {
-    const result = store.addTravelCustomization(req.body);
-    if (!result.ok) {
-      res.status(result.statusCode).json({ error: result.error });
+  app.post(
+    '/api/travel/customizations',
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req: CustomerAuthRequest, res) => {
+      const session = req.customerSession!;
+      const result = store.addTravelCustomization({
+        ...(req.body ?? {}),
+        userId: session.userId,
+        customerEmail: req.body?.customerEmail || session.email,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ request: result.request });
+    }
+  );
+
+  app.post(
+    '/api/services/customizations',
+    verifySameOrigin,
+    customerAuth.requireCustomerAuth,
+    (req: CustomerAuthRequest, res) => {
+      const session = req.customerSession!;
+      const result = store.addServiceCustomization({
+        ...(req.body ?? {}),
+        userId: session.userId,
+        customerEmail: req.body?.customerEmail || session.email,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ request: result.request });
+    }
+  );
+
+  // Admin Auth APIs
+  app.get('/api/admin/session', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const session = auth.getSessionFromRequest(req);
+    if (!session) {
+      res.json({ authenticated: false, username: null });
       return;
     }
-    res.status(201).json({ request: result.request });
+    res.json({ authenticated: true, username: session.username });
   });
 
-  app.post('/api/services/customizations', (req, res) => {
-    const result = store.addServiceCustomization(req.body);
-    if (!result.ok) {
-      res.status(result.statusCode).json({ error: result.error });
+  app.post('/api/admin/login', verifySameOrigin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const username = typeof req.body?.username === 'string' ? req.body.username : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!auth.verifyCredentials(username, password)) {
+      res.status(401).json({ error: 'Invalid admin username or password.' });
       return;
     }
-    res.status(201).json({ request: result.request });
-  });
-
-  // Direct Admin session endpoint (login screen removed per owner request)
-  app.get('/api/admin/session', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-    res.json({
-      authenticated: true,
-      username: 'admin',
-    });
-  });
-
-  app.post('/api/admin/login', verifySameOrigin, (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-    res.json({
-      authenticated: true,
-      username: 'admin',
-    });
+    const token = auth.issueSessionToken(username.trim());
+    auth.setSessionCookie(res, token, req);
+    res.json({ authenticated: true, username: username.trim() });
   });
 
   app.post('/api/admin/logout', verifySameOrigin, (req, res) => {
@@ -155,10 +305,11 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     const cookies = parseCookies(req.headers.cookie);
     auth.destroySessionToken(cookies[SESSION_COOKIE_NAME]);
     auth.clearSessionCookie(res, req);
-    res.json({ authenticated: true, username: 'admin' });
+    res.json({ authenticated: false, username: null });
   });
 
-  // Admin Data & Action APIs (open directly without login page)
+  // Protect all remaining /api/admin/* endpoints
+  app.use('/api/admin', auth.requireAdminAuth);
   app.get('/api/admin/dashboard', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.json(store.getAdminDashboard());
@@ -456,26 +607,170 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     }
   );
 
+  // Admin Service Details, Images & Media Upload
+  app.post(
+    '/api/admin/upload-image',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      saveUploadedBase64Image(req, res, uploadsDir, 'media');
+    }
+  );
+
+  app.patch(
+    '/api/admin/services/:serviceId',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const updated = store.updateServiceDetails(req.params.serviceId as ServiceId, req.body ?? {});
+      if (!updated) {
+        res.status(404).json({ error: 'Service not found.' });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+
+  app.post(
+    '/api/admin/services/:serviceId/images',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const imageUrl = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
+      if (!imageUrl) {
+        res.status(400).json({ error: 'Valid imageUrl is required.' });
+        return;
+      }
+      const updated = store.addServiceImage(
+        req.params.serviceId as ServiceId,
+        imageUrl,
+        Boolean(req.body?.makeCover)
+      );
+      if (!updated) {
+        res.status(404).json({ error: 'Service not found or invalid image URL.' });
+        return;
+      }
+      res.status(201).json({ service: updated });
+    }
+  );
+
+  app.patch(
+    '/api/admin/services/:serviceId/images',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const updated = store.replaceServiceImage(req.params.serviceId as ServiceId, {
+        oldUrl: typeof req.body?.oldUrl === 'string' ? req.body.oldUrl : undefined,
+        newUrl: typeof req.body?.newUrl === 'string' ? req.body.newUrl : undefined,
+        setAsCover: typeof req.body?.setAsCover === 'boolean' ? req.body.setAsCover : undefined,
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Service or image not found.' });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+
+  app.delete(
+    '/api/admin/services/:serviceId/images',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const imageUrl = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl : '';
+      if (!imageUrl) {
+        res.status(400).json({ error: 'imageUrl is required.' });
+        return;
+      }
+      const updated = store.deleteServiceImage(req.params.serviceId as ServiceId, imageUrl);
+      if (!updated) {
+        res.status(404).json({ error: 'Service or image not found.' });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+
+  // Admin Cities & Venue Suggestions
+  app.post(
+    '/api/admin/cities',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const result = store.addCity(req.body ?? {});
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ city: result.city });
+    }
+  );
+
+  app.patch(
+    '/api/admin/cities/:cityId',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const result = store.updateCity(req.params.cityId, req.body ?? {});
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ city: result.city });
+    }
+  );
+
+  app.delete(
+    '/api/admin/cities/:cityId',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const deleted = store.deleteCity(req.params.cityId);
+      if (!deleted) {
+        res.status(404).json({ error: 'City not found.' });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.cityId });
+    }
+  );
+
+  app.post(
+    '/api/admin/cities/:cityId/venues',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const result = store.addVenueToCity(req.params.cityId, req.body ?? {});
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ city: result.city });
+    }
+  );
+
+  app.patch(
+    '/api/admin/cities/:cityId/venues/:venueId',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const result = store.updateVenueInCity(req.params.cityId, req.params.venueId, req.body ?? {});
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ city: result.city });
+    }
+  );
+
+  app.delete(
+    '/api/admin/cities/:cityId/venues/:venueId',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const updated = store.deleteVenueFromCity(req.params.cityId, req.params.venueId);
+      if (!updated) {
+        res.status(404).json({ error: 'City or venue not found.' });
+        return;
+      }
+      res.json({ city: updated });
+    }
+  );
+
   // Admin Travel Destinations, Packages, Image Upload & Quotations
   app.post(
     '/api/admin/travel/upload-image',
     verifySameOrigin,
     (req: Request, res: Response) => {
-      const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
-      const match = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
-      if (!match) {
-        res.status(400).json({ error: 'Please upload a valid JPG, PNG, or WebP image.' });
-        return;
-      }
-      const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
-      const buffer = Buffer.from(match[2], 'base64');
-      if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
-        res.status(400).json({ error: 'Image size must be under 5 MB.' });
-        return;
-      }
-      const filename = `dest-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
-      fs.writeFileSync(path.join(uploadsDir, filename), buffer);
-      res.status(201).json({ imageUrl: `/uploads/${filename}` });
+      saveUploadedBase64Image(req, res, uploadsDir, 'dest');
     }
   );
 
@@ -592,15 +887,30 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  // Server-side route handler for /admin and /admin/* (no login page redirect)
+  // Server-side route protection for /admin and /admin/*
   app.use('/admin', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
 
     const subPath = req.path.replace(/\/+$/, '') || '/';
-    if (subPath === '/login' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.redirect(302, '/admin');
+    const session = auth.getSessionFromRequest(req);
+
+    if (subPath === '/login') {
+      if (session && (req.method === 'GET' || req.method === 'HEAD')) {
+        res.redirect(302, '/admin');
+        return;
+      }
+      next();
+      return;
+    }
+
+    if (!session) {
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        res.redirect(302, '/admin/login');
+        return;
+      }
+      res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
 
