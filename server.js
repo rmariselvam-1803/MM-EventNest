@@ -1,9 +1,9 @@
 // server.ts
 import dotenv from "dotenv";
 import express from "express";
-import crypto2 from "node:crypto";
-import fs2 from "node:fs";
-import path2 from "node:path";
+import crypto3 from "node:crypto";
+import fs3 from "node:fs";
+import path3 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // server/auth.ts
@@ -2019,10 +2019,75 @@ function newPkgOrPlanIsPopular(plan) {
   return Boolean(plan.isPopular);
 }
 
+// server/imageResolver.ts
+import crypto2 from "node:crypto";
+import fs2 from "node:fs";
+import path2 from "node:path";
+var USER_AGENT = "MMEventNest/1.0 (https://mm-eventnest.web.app)";
+async function fetchWikipediaSummaryImage(title) {
+  const clean = title.trim();
+  if (!clean) return null;
+  const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+    clean.replace(/\s+/g, "_")
+  )}`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+    signal: AbortSignal.timeout(4e3)
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (data.type === "disambiguation") return null;
+  const imgUrl = data.thumbnail?.source || data.originalimage?.source;
+  if (!imgUrl || !imgUrl.startsWith("http")) return null;
+  return imgUrl.replace(/\/(\d+)px-/, "/1280px-");
+}
+async function fetchWikipediaSearchImage(query) {
+  const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+    query
+  )}&gsrlimit=1&prop=pageimages&pithumbsize=1280&format=json`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+    signal: AbortSignal.timeout(4e3)
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  const pages = data.query?.pages ? Object.values(data.query.pages) : [];
+  const src = pages[0]?.thumbnail?.source;
+  return src && src.startsWith("http") ? src : null;
+}
+async function resolvePlaceImage(placeName, region, uploadsDir) {
+  try {
+    let remoteUrl = await fetchWikipediaSummaryImage(placeName);
+    if (!remoteUrl) {
+      remoteUrl = await fetchWikipediaSearchImage(
+        `${placeName.trim()} ${region?.trim() || ""} India`.trim()
+      );
+    }
+    if (!remoteUrl) return null;
+    const imgRes = await fetch(remoteUrl, {
+      headers: { "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(5e3)
+    });
+    if (!imgRes.ok) return null;
+    const ct = (imgRes.headers.get("content-type") || "").toLowerCase();
+    if (!ct.startsWith("image/")) return null;
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (buf.length === 0 || buf.length > 5 * 1024 * 1024) return null;
+    const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+    const slug = placeName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "place";
+    const filename = `place-${slug}-${crypto2.randomBytes(3).toString("hex")}.${ext}`;
+    fs2.mkdirSync(uploadsDir, { recursive: true });
+    fs2.writeFileSync(path2.join(uploadsDir, filename), buf);
+    return `/uploads/${filename}`;
+  } catch {
+    return null;
+  }
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path2.dirname(__filename);
-dotenv.config({ path: path2.resolve(__dirname, ".env") });
+var __dirname = path3.dirname(__filename);
+dotenv.config({ path: path3.resolve(__dirname, ".env") });
 function getClientIp(req) {
   const forwarded = req.headers["x-forwarded-for"];
   if (typeof forwarded === "string" && forwarded.trim()) {
@@ -2033,9 +2098,9 @@ function getClientIp(req) {
 async function createServerApp(options = {}) {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
-  const store = options.store ?? new EventNestStore({ dbPath: path2.resolve(__dirname, "server/database.json") });
-  const uploadsDir = path2.resolve(__dirname, "uploads");
-  fs2.mkdirSync(uploadsDir, { recursive: true });
+  const store = options.store ?? new EventNestStore({ dbPath: path3.resolve(__dirname, "server/database.json") });
+  const uploadsDir = path3.resolve(__dirname, "uploads");
+  fs3.mkdirSync(uploadsDir, { recursive: true });
   const isProd = options.isProduction ?? (process.env.NODE_ENV === "production" || process.argv.includes("--prod"));
   const enableVite = options.enableVite ?? !isProd;
   app.disable("x-powered-by");
@@ -2355,8 +2420,8 @@ async function createServerApp(options = {}) {
         res.status(400).json({ error: "Image size must be under 5 MB." });
         return;
       }
-      const filename = `dest-${Date.now()}-${crypto2.randomBytes(4).toString("hex")}.${ext}`;
-      fs2.writeFileSync(path2.join(uploadsDir, filename), buffer);
+      const filename = `dest-${Date.now()}-${crypto3.randomBytes(4).toString("hex")}.${ext}`;
+      fs3.writeFileSync(path3.join(uploadsDir, filename), buffer);
       res.status(201).json({ imageUrl: `/uploads/${filename}` });
     }
   );
@@ -2364,8 +2429,15 @@ async function createServerApp(options = {}) {
     "/api/admin/travel/destinations",
     auth.requireAdminAuth,
     verifySameOrigin,
-    (req, res) => {
-      const result = store.addDestination(req.body);
+    async (req, res) => {
+      const payload = { ...req.body ?? {} };
+      if (!String(payload.image || "").trim() && typeof payload.name === "string") {
+        const fetchedImage = await resolvePlaceImage(payload.name, payload.region, uploadsDir);
+        if (fetchedImage) {
+          payload.image = fetchedImage;
+        }
+      }
+      const result = store.addDestination(payload);
       if (!result.ok) {
         res.status(result.statusCode).json({ error: result.error });
         return;
@@ -2497,9 +2569,9 @@ async function createServerApp(options = {}) {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path2.resolve(__dirname, "dist");
-    const indexHtml = path2.join(distDir, "index.html");
-    if (fs2.existsSync(distDir)) {
+    const distDir = path3.resolve(__dirname, "dist");
+    const indexHtml = path3.join(distDir, "index.html");
+    if (fs3.existsSync(distDir)) {
       app.use(express.static(distDir, { index: false }));
       app.get("*", (_req, res) => {
         res.sendFile(indexHtml);
@@ -2512,7 +2584,7 @@ async function createServerApp(options = {}) {
   }
   return app;
 }
-var isMainEntry = Boolean(process.argv[1]) && path2.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+var isMainEntry = Boolean(process.argv[1]) && path3.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMainEntry) {
   const port = Number(process.env.PORT) || 3e3;
   const host = process.env.HOST || "0.0.0.0";
