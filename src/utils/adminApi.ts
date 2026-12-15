@@ -6,6 +6,7 @@ import type {
   OfficeSettings,
   ScanLogEntry,
   SeatZone,
+  ServiceCustomizationRequest,
   ServiceId,
   ServiceItem,
   ServicePlan,
@@ -42,6 +43,7 @@ export interface StorefrontPayload {
 
 export interface AdminDashboardPayload extends StorefrontPayload {
   customizations: TravelCustomizationRequest[];
+  serviceCustomizations: ServiceCustomizationRequest[];
   inquiries: ContactInquiry[];
   scanLogs: ScanLogEntry[];
   officeSettings: OfficeSettings;
@@ -151,6 +153,30 @@ export async function createTravelCustomization(input: {
   return parseJsonResponse<{ request: TravelCustomizationRequest }>(res);
 }
 
+export async function createServiceCustomization(input: {
+  serviceId: ServiceId;
+  planId: string;
+  eventDate: string;
+  location: string;
+  expectedGuests: number;
+  eventType?: string;
+  coverageDuration?: string;
+  requestedArtistOrDirector?: string;
+  selectedAddonIds?: string[];
+  customNotes?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+}): Promise<{ request: ServiceCustomizationRequest }> {
+  const res = await fetch('/api/services/customizations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(input),
+  });
+  return parseJsonResponse<{ request: ServiceCustomizationRequest }>(res);
+}
+
 export async function fetchAdminSession(): Promise<AdminSessionPayload> {
   const res = await fetch('/api/admin/session', {
     credentials: 'include',
@@ -235,6 +261,7 @@ export async function createAdminServicePlan(
     subtitle?: string;
     price: number;
     description: string;
+    features?: string[];
     isPopular?: boolean;
   }
 ): Promise<{ service: ServiceItem }> {
@@ -262,11 +289,98 @@ export async function updateAdminServicePlan(
         subtitle: plan.subtitle,
         price: plan.price,
         description: plan.description,
+        features: plan.features,
         isPopular: plan.isPopular,
       }),
     }
   );
   return parseJsonResponse<{ service: ServiceItem }>(res);
+}
+
+export async function createAdminServiceAddon(
+  serviceId: ServiceId,
+  addon: {
+    name: string;
+    description?: string;
+    price?: number | null;
+    unitLabel?: string;
+    requiresQuote?: boolean;
+    available?: boolean;
+  }
+): Promise<{ service: ServiceItem }> {
+  const res = await fetch(`/api/admin/services/${encodeURIComponent(serviceId)}/addons`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(addon),
+  });
+  return parseJsonResponse<{ service: ServiceItem }>(res);
+}
+
+export async function updateAdminServiceAddon(
+  serviceId: ServiceId,
+  addonId: string,
+  updates: {
+    name?: string;
+    description?: string;
+    price?: number | null;
+    unitLabel?: string;
+    requiresQuote?: boolean;
+    available?: boolean;
+  }
+): Promise<{ service: ServiceItem }> {
+  const res = await fetch(
+    `/api/admin/services/${encodeURIComponent(serviceId)}/addons/${encodeURIComponent(addonId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(updates),
+    }
+  );
+  return parseJsonResponse<{ service: ServiceItem }>(res);
+}
+
+export async function deleteAdminServiceAddon(
+  serviceId: ServiceId,
+  addonId: string
+): Promise<{ service: ServiceItem }> {
+  const res = await fetch(
+    `/api/admin/services/${encodeURIComponent(serviceId)}/addons/${encodeURIComponent(addonId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    }
+  );
+  return parseJsonResponse<{ service: ServiceItem }>(res);
+}
+
+export async function updateAdminServiceAvailability(
+  serviceId: ServiceId,
+  updates: { availabilityStatus?: string; availabilityNote?: string; disclaimer?: string }
+): Promise<{ service: ServiceItem }> {
+  const res = await fetch(`/api/admin/services/${encodeURIComponent(serviceId)}/availability`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(updates),
+  });
+  return parseJsonResponse<{ service: ServiceItem }>(res);
+}
+
+export async function reviewAdminServiceCustomization(
+  id: string,
+  status: 'approved' | 'rejected',
+  quotedPrice?: number,
+  adminNote?: string
+): Promise<{ request: ServiceCustomizationRequest }> {
+  const res = await fetch(`/api/admin/services/customizations/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ status, quotedPrice, adminNote }),
+  });
+  return parseJsonResponse<{ request: ServiceCustomizationRequest }>(res);
 }
 
 export async function deleteAdminServicePlan(

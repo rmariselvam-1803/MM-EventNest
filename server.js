@@ -285,56 +285,105 @@ var INITIAL_SERVICES = [
     shortTitle: "Wedding Decoration",
     category: "Weddings",
     tagline: "Timeless floral architecture & regal mandap artistry",
-    description: "Bespoke floral mandaps, candlelit reception stages, and luxury banquet styling crafted for unforgettable ceremonies.",
-    longDescription: "From intimate heritage courtyards to grand five-star ballrooms, our floral architects and lighting directors transform wedding venues into living works of art. Every detail\u2014from hand-strung jasmine canopies to crystal chandelier rigs\u2014is managed end to end.",
+    description: "Bespoke floral mandaps, reception stages, and venue styling crafted for unforgettable wedding celebrations.",
+    longDescription: "From intimate heritage courtyards to grand designer mandaps, our floral decorators and lighting specialists transform wedding venues with curated stage themes, entrance arches, walkways, and elegant seating.",
     image: IMAGES.wedding,
     iconName: "Heart",
-    startingPrice: 3e4,
+    startingPrice: 19999,
+    availabilityStatus: "Accepting Bookings",
+    availabilityNote: "Floral & mandap styling teams available for 2026-2027 dates.",
+    additionalServices: [
+      {
+        id: "wed-addon-flowers",
+        name: "Additional Flower Arrangements",
+        description: "Fresh floral clusters for stage corners, pillars, and ceremony tables.",
+        price: 6500,
+        unitLabel: "per setup",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "wed-addon-mandap",
+        name: "Custom Mandap Designs",
+        description: "Architectural 4-pillar or dome mandap styling with floral draping.",
+        price: 18e3,
+        unitLabel: "per mandap",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "wed-addon-entrance",
+        name: "Entrance Decoration",
+        description: "Grand floral gate arch, welcome boards, and pathway accents.",
+        price: 8500,
+        unitLabel: "per venue",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "wed-addon-lighting",
+        name: "Lighting Arrangements",
+        description: "Warm chandelier accents, fairy-light drapes, and stage uplighting.",
+        price: 7500,
+        unitLabel: "per event",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "wed-addon-stage-theme",
+        name: "Custom Stage Themes (3D Bespoke)",
+        description: "Custom-built stage concepts requiring venue inspection & quotation.",
+        price: null,
+        unitLabel: "custom quote",
+        requiresQuote: true,
+        available: true
+      }
+    ],
     plans: [
       {
         id: "wed-basic",
         name: "Basic",
-        subtitle: "Intimate Ceremonies",
-        price: 3e4,
+        subtitle: "Elegant Beginnings",
+        price: 19999,
         unitLabel: "per event",
-        description: "Refined floral backdrop and warm ambient lighting for close-knit gatherings.",
+        description: "Simple and beautiful wedding stage decoration with artificial flower arrangements, elegant fabric backdrop, basic lighting and traditional decorative elements. Perfect for small and intimate weddings.",
         features: [
-          "Custom 16ft floral stage backdrop",
-          "Fresh marigold & rose entrance arch",
-          "Warm LED ambient uplighting",
-          "Bride & groom plush seating set",
-          "On-site decor coordinator"
+          "Artificial flower stage arrangements",
+          "Elegant draped fabric backdrop",
+          "Basic warm stage lighting",
+          "Traditional decorative elements",
+          "On-site setup & decor coordination"
         ]
       },
       {
         id: "wed-premium",
         name: "Premium",
-        subtitle: "Signature Grandeur",
-        price: 8e4,
+        subtitle: "Signature Celebration",
+        price: 49999,
         unitLabel: "per event",
         isPopular: true,
-        description: "Full-venue designer styling with cascading blooms, chandelier accents, and walkway decor.",
+        description: "Beautiful themed wedding stage with premium floral arrangements, decorative entrance arch, elegant lighting, stylish couple seating and matching venue decorations. Perfect for grand wedding celebrations.",
         features: [
-          "Designer floral mandap or reception stage",
-          "Candlelit floral aisle & photo-booth wall",
-          "Crystal chandelier & fairy-light canopy",
-          "20 VIP table floral centerpieces",
-          "Dedicated 6-member styling crew"
+          "Themed wedding stage with premium floral arrangements",
+          "Decorative entrance arch styling",
+          "Elegant ambient & stage lighting",
+          "Stylish couple seating set",
+          "Matching hall & aisle venue decorations"
         ]
       },
       {
         id: "wed-royal",
         name: "Royal",
-        subtitle: "Palatial Bespoke Edition",
-        price: 2e5,
+        subtitle: "Royal Wedding Experience",
+        price: 99999,
         unitLabel: "per event",
-        description: "Complete palace-grade architectural transformation with imported orchids and bespoke lighting design.",
+        description: "Luxurious wedding decoration featuring a grand designer stage, premium floral mandap, spectacular entrance decoration, decorative walkway, chandelier-style lighting and customized wedding themes.",
         features: [
-          "3D custom architectural mandap & grand stage",
-          "Imported Dutch roses, orchids & silk drapery",
-          "Full venue intelligent mood lighting & chandeliers",
-          "Lounge furniture, dining styling & floral tunnel",
-          "Multi-day wedding creative director"
+          "Grand designer wedding stage & floral mandap",
+          "Spectacular custom entrance decoration",
+          "Decorative floral & lighted walkway",
+          "Chandelier-style venue lighting",
+          "Customized luxury wedding themes"
         ]
       }
     ]
@@ -358,57 +407,113 @@ var INITIAL_SERVICES = [
     title: "Music Concert",
     shortTitle: "Music Concerts",
     category: "Concerts",
-    tagline: "Arena-grade sound, lighting & live audience ticketing",
-    description: "Turnkey concert production for organizers plus seamless reserved-seat ticketing for live music fans.",
-    longDescription: "From college festivals to 15,000-seat stadium tours, MM EventNest engineers concert-grade line-array acoustics, kinetic stage lighting, artist hospitality, and real-time QR ticket management.",
+    tagline: "Live bands, sound engineering, artist coordination & concert ticketing",
+    description: "Complete live music concert production from acoustic college shows and orchestra concerts to celebrity show coordination and arena ticketing.",
+    longDescription: "Whether organizing an intimate campus music evening, a high-energy live band festival, or a large-scale celebration with celebrity singers and playback artists, MM EventNest coordinates stage production, sound, LED walls, lighting, and audience QR ticketing.",
     image: IMAGES.concert,
     iconName: "Music",
     startingPrice: 25e3,
+    disclaimer: "Celebrity artist and music director fees, travel, accommodation and technical requirements must be quoted separately based on actual availability and contracts. Celebrity appearances are not guaranteed at the displayed package price.",
+    availabilityStatus: "Artists & Production Active",
+    availabilityNote: "Local bands & technical crews confirmed within 24 hrs; playback singers & celebrity artists quoted strictly subject to contract & date availability.",
+    additionalServices: [
+      {
+        id: "con-addon-singer",
+        name: "Request Specific Local / Emerging Singers",
+        description: "Solo vocalist or acoustic duo subject to artist availability.",
+        price: 12e3,
+        unitLabel: "per artist slot",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "con-addon-band",
+        name: "Request Live Music Band / Orchestra",
+        description: "Established regional live band or orchestra ensemble (subject to availability).",
+        price: 28e3,
+        unitLabel: "per band",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "con-addon-playback",
+        name: "Request Playback Singer Booking",
+        description: "Quoted separately per artist availability, travel, and contract riders.",
+        price: null,
+        unitLabel: "separate quote",
+        requiresQuote: true,
+        available: true
+      },
+      {
+        id: "con-addon-director",
+        name: "Request Famous Music Director",
+        description: "Contract, travel, hospitality, and rider costs quoted separately.",
+        price: null,
+        unitLabel: "separate quote",
+        requiresQuote: true,
+        available: true
+      },
+      {
+        id: "con-addon-celebrity",
+        name: "Request Celebrity Artist Booking",
+        description: "Availability and contract quotation handled directly by admin desk.",
+        price: null,
+        unitLabel: "separate quote",
+        requiresQuote: true,
+        available: true
+      }
+    ],
     plans: [
       {
         id: "con-basic",
         name: "Basic",
-        subtitle: "Acoustic & Club Show",
+        subtitle: "Acoustic & Live Music Experience",
         price: 25e3,
         unitLabel: "organizer plan",
-        description: "Crisp live sound and stage lighting tailored for intimate auditoriums and indie showcases.",
+        description: "A small-scale music event featuring local singers, emerging artists, acoustic performances, small live bands, basic stage setup, professional sound systems, microphones and stage lighting. Suitable for college cultural events, small music shows and private gatherings.",
         features: [
-          "Line-array PA system (up to 400 guests)",
-          "12-channel digital mixer & stage monitors",
-          "LED par lights & warm stage wash rig",
-          "On-site audio & lighting technician",
-          "Digital QR ticketing portal setup"
+          "Local singers or emerging performers (subject to availability)",
+          "Basic stage setup",
+          "Professional sound system",
+          "Microphones and speakers",
+          "Basic stage lighting",
+          "Event technical coordination"
         ]
       },
       {
         id: "con-premium",
         name: "Premium",
-        subtitle: "Festival & College Arena",
-        price: 75e3,
+        subtitle: "Live Band & Musical Celebration",
+        price: 65e3,
         unitLabel: "organizer plan",
         isPopular: true,
-        description: "Full truss stage, moving-head beam show, LED backdrop, and managed entry gates.",
+        description: "An exciting live music concert featuring professional singers, established local bands, orchestra performances and energetic musical shows. Includes an attractive concert stage, LED screen, advanced lighting, professional sound engineering and event coordination.",
         features: [
-          "Concert truss stage with 24ft LED video wall",
-          "Pro concert sound rig (up to 2,500 guests)",
-          "Synchronized moving-head beam & haze FX",
-          "Artist green room & backstage hospitality",
-          "4 QR gate scanners & crowd marshal team"
+          "Professional live band or orchestra",
+          "Established regional singers (subject to availability)",
+          "Advanced stage setup",
+          "LED backdrop",
+          "Moving-head lighting",
+          "Professional sound engineering",
+          "Event management and coordination"
         ]
       },
       {
         id: "con-royal",
         name: "Royal",
-        subtitle: "Stadium Mega Production",
-        price: 2e5,
+        subtitle: "Celebrity Concert & Grand Music Show",
+        price: 15e4,
         unitLabel: "organizer plan",
-        description: "Broadcast-grade stadium concert engineering with pyrotechnics, VIP lounges, and full promotion.",
+        description: "A grand music concert experience designed for large celebrations and special events. Suitable for celebrity singers, renowned playback singers, popular music directors and large-scale live musical performances.",
         features: [
-          "60ft festival main stage with dual IMAG LED screens",
-          "Arena-class acoustic array (10,000+ audience)",
-          "Cold-spark pyrotechnics, CO2 jets & laser array",
-          "VIP hospitality lounge & multi-gate QR entry",
-          "End-to-end artist management & show direction"
+          "Celebrity artist or music director booking coordination",
+          "Popular playback singer or established musical performer (subject to availability and contract)",
+          "Grand concert stage",
+          "Large LED video wall",
+          "Advanced concert lighting",
+          "Professional sound engineering",
+          "Backstage and artist coordination",
+          "Complete event management"
         ]
       }
     ],
@@ -450,57 +555,113 @@ var INITIAL_SERVICES = [
     title: "Birthday & Corporate Party Planning",
     shortTitle: "Birthday & Corporate",
     category: "Parties",
-    tagline: "Milestone soir\xE9es, executive galas & themed celebrations",
-    description: "Polished milestone birthday parties, annual corporate awards nights, and product launch celebrations.",
-    longDescription: "Whether hosting an intimate 50th milestone celebration or a 500-guest executive summit dinner, we orchestrate bespoke theming, live entertainment, gourmet catering coordination, and flawless run-of-show execution.",
+    tagline: "Milestone soir\xE9es, themed celebrations & corporate galas",
+    description: "Thoughtfully crafted birthday parties, family gatherings, annual corporate nights, and grand milestone celebrations.",
+    longDescription: "From cheerful family birthday setups with balloon themes to full corporate gala stages with LED walls, DJ production, photo booths, and live entertainment, we orchestrate every celebration seamlessly.",
     image: IMAGES.party,
     iconName: "Sparkles",
     startingPrice: 15e3,
+    availabilityStatus: "Accepting Bookings",
+    availabilityNote: "Themed decor crews, DJs & hosts available for weekend & weekday bookings.",
+    additionalServices: [
+      {
+        id: "pty-addon-theme",
+        name: "Customized Party Themes",
+        description: "Bespoke color palette, cutout props, and personalized party backdrops.",
+        price: 7500,
+        unitLabel: "per event",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pty-addon-dj",
+        name: "DJ & Live Entertainment",
+        description: "Live DJ console, dance floor lighting, or anchor/emcee entertainment.",
+        price: 12e3,
+        unitLabel: "per event",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pty-addon-photo",
+        name: "Event Photography Add-On",
+        description: "Dedicated candid photographer with edited digital highlights.",
+        price: 1e4,
+        unitLabel: "per event",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pty-addon-decor",
+        name: "Additional Decorations",
+        description: "Extra balloon columns, selfie corner, and table centerpieces.",
+        price: 5500,
+        unitLabel: "per setup",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pty-addon-corporate",
+        name: "Corporate Event Arrangements",
+        description: "Custom branding walls, awards AV, executive seating & hospitality.",
+        price: null,
+        unitLabel: "custom quote",
+        requiresQuote: true,
+        available: true
+      }
+    ],
     plans: [
       {
         id: "pty-basic",
         name: "Basic",
-        subtitle: "Private Celebration",
+        subtitle: "Simple & Happy Moments",
         price: 15e3,
         unitLabel: "per event",
-        description: "Chic themed decor, custom welcome signage, and curated music for intimate parties.",
+        description: "Beautiful and affordable birthday or corporate party arrangements with balloon decorations, themed backdrop, welcome board, cake table setup and basic event coordination. Perfect for small birthday celebrations, family gatherings and office parties.",
         features: [
-          "Custom balloon & floral arch backdrop",
-          "Personalized acrylic welcome easel",
-          "Ambient table centerpieces & cake table styling",
-          "Curated playlist & Bluetooth PA speaker setup",
-          "Event host coordination (4 hours)"
+          "Basic balloon decoration",
+          "Themed backdrop",
+          "Cake table decoration",
+          "Welcome signage",
+          "Basic lighting",
+          "Event coordination"
         ]
       },
       {
         id: "pty-premium",
         name: "Premium",
-        subtitle: "Signature Gala & DJ Night",
+        subtitle: "Signature Party Celebration",
         price: 45e3,
         unitLabel: "per event",
         isPopular: true,
-        description: "Complete themed lounge styling, live DJ console, interactive photo booth, and emcee.",
+        description: "A stylish party experience with customized theme decorations, premium photo booth, DJ setup, attractive lighting, entertainment arrangements and professional event coordination.",
         features: [
-          "Designer themed stage, lounge & banquet decor",
-          "Professional live DJ with intelligent dance lighting",
-          "360\xB0 interactive glam photo booth",
-          "Bilingual emcee & curated party games",
-          "Dedicated hospitality & vendor manager"
+          "Customized theme decoration",
+          "Premium stage backdrop",
+          "DJ and music setup",
+          "Photo booth",
+          "LED lighting",
+          "Welcome entrance decoration",
+          "Entertainment arrangements",
+          "Event coordination"
         ]
       },
       {
         id: "pty-royal",
         name: "Royal",
-        subtitle: "Executive & Grand Milestone",
-        price: 12e4,
+        subtitle: "Grand Celebration Experience",
+        price: 99999,
         unitLabel: "per event",
-        description: "Five-star ballroom production with live band, LED stage branding, and full concierge hospitality.",
+        description: "A luxury celebration experience with grand stage production, customized decorations, premium lighting, professional photography, live entertainment and complete event management.",
         features: [
-          "Bespoke ballroom transformation & LED backdrop",
-          "Live 5-piece jazz/fusion band + after-party DJ",
-          "Red-carpet arrival, valet & VIP guest concierge",
-          "Custom return gifts & gourmet bar styling",
-          "Full show-calling production team"
+          "Luxury customized stage design",
+          "Grand entrance decoration",
+          "Premium lighting and LED screens",
+          "Professional photography and videography",
+          "Live entertainment arrangements",
+          "DJ or live music setup",
+          "Guest welcome arrangements",
+          "Complete event management"
         ]
       }
     ]
@@ -510,57 +671,141 @@ var INITIAL_SERVICES = [
     title: "Photography & Videography",
     shortTitle: "Photo & Cinema",
     category: "Photography",
-    tagline: "Editorial candid stills, 4K films & aerial drone storytelling",
-    description: "Documentary-grade wedding photography, cinematic highlight reels, and licensed 4K aerial drone coverage.",
-    longDescription: "Our visual storytellers capture genuine emotion with cinema-grade optics and natural color grading. Receive fast-turnaround gallery previews alongside heirloom handcrafted albums and theatrical 4K films.",
+    tagline: "Candid moments, cinematic films & luxury signature stories",
+    description: "Complete event photography and cinematic videography for weddings, engagements, birthdays, and corporate celebrations.",
+    longDescription: "Our visual storytellers craft authentic candid stills, traditional event albums, multi-camera cinematic films, pre-event shoots, and legally permitted aerial drone footage with curated digital gallery delivery.",
     image: IMAGES.photography,
     iconName: "Camera",
-    startingPrice: 8e3,
+    startingPrice: 15e3,
+    availabilityStatus: "Teams Available",
+    availabilityNote: "Lead photographers, cinema editors & drone pilots available for booking.",
+    additionalServices: [
+      {
+        id: "pho-addon-photographer",
+        name: "Additional Photographer",
+        description: "Extra candid or traditional photographer for multi-zone coverage.",
+        price: 6e3,
+        unitLabel: "per event",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pho-addon-videographer",
+        name: "Additional Videographer",
+        description: "Extra cinema camera operator for multi-angle filming.",
+        price: 7500,
+        unitLabel: "per event",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pho-addon-prewedding",
+        name: "Pre-Wedding Photoshoot",
+        description: "Outdoor or studio pre-event couple portrait session & highlights.",
+        price: 15e3,
+        unitLabel: "per session",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pho-addon-drone",
+        name: "Drone Coverage (Where Permitted)",
+        description: "Aerial photography & 4K drone footage subject to local venue permissions.",
+        price: 1e4,
+        unitLabel: "per event",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pho-addon-streaming",
+        name: "Live Event Streaming",
+        description: "Private HD webcast link for remote guests & family worldwide.",
+        price: 9e3,
+        unitLabel: "per event",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pho-addon-sameday",
+        name: "Same-Day Photo Editing",
+        description: "Instant curated photo highlights & teaser edit before event wrap.",
+        price: 8e3,
+        unitLabel: "per event",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pho-addon-albums",
+        name: "Additional Photo Albums",
+        description: "Handcrafted hardcover lay-flat luxury photo album.",
+        price: 6500,
+        unitLabel: "per album",
+        requiresQuote: false,
+        available: true
+      },
+      {
+        id: "pho-addon-extended",
+        name: "Extended Event Coverage",
+        description: "Extra coverage hours or multi-day schedule (quoted by duration).",
+        price: null,
+        unitLabel: "custom quote",
+        requiresQuote: true,
+        available: true
+      }
+    ],
     plans: [
       {
-        id: "pho-only",
-        name: "Photo Only",
-        subtitle: "Candid & Editorial Stills",
-        price: 8e3,
-        unitLabel: "per session",
-        description: "Crisp candid and portrait photography ideal for birthdays, engagements, and corporate mixers.",
+        id: "pho-basic",
+        name: "Basic",
+        subtitle: "Beautiful Moments",
+        price: 15e3,
+        unitLabel: "per event",
+        description: "Professional photography and basic video coverage for small events, birthdays and intimate weddings. Capture memorable moments with edited digital photographs, candid photography and a short highlight video.",
         features: [
-          "1 senior candid photographer (up to 6 hours)",
-          "250+ color-graded high-resolution digital photos",
-          "Private cloud gallery delivered in 5 days",
-          "Same-day 15-photo social highlight preview",
-          "Full personal print & share rights"
+          "Professional event photographer",
+          "Basic videography coverage",
+          "Candid event photographs",
+          "Edited digital photographs",
+          "Short highlight video",
+          "Digital photo delivery"
         ]
       },
       {
-        id: "pho-video",
-        name: "Photo + Video",
-        subtitle: "Stills & 4K Highlight Film",
-        price: 2e4,
+        id: "pho-premium",
+        name: "Premium",
+        subtitle: "Cinematic Memories",
+        price: 35e3,
         unitLabel: "per event",
         isPopular: true,
-        description: "Dual-crew candid photography paired with stabilized 4K cinematic highlight storytelling.",
+        description: "A complete photography and videography experience with candid photography, traditional event coverage, cinematic highlight videos and professional editing. Perfect for weddings, engagements, birthday celebrations and corporate events.",
         features: [
-          "2-member crew: candid photographer + filmmaker",
-          "500+ edited stills & handcrafted 30-page album",
-          "4\u20136 min cinematic 4K highlight film with music",
-          "Full-length documentary event edit",
-          "Priority 7-day cloud & USB delivery"
+          "Professional photography team",
+          "Candid photography",
+          "Traditional photography",
+          "Full event videography",
+          "Cinematic highlight video",
+          "Professional photo editing",
+          "Premium photo album",
+          "Digital photo gallery"
         ]
       },
       {
-        id: "pho-drone",
-        name: "Drone + Cinematic",
-        subtitle: "Signature Cinema Production",
-        price: 5e4,
-        unitLabel: "full coverage",
-        description: "Multi-camera cinema production with licensed 4K aerial drone sweeps and same-day reel.",
+        id: "pho-royal",
+        name: "Royal",
+        subtitle: "Luxury Signature Stories",
+        price: 75e3,
+        unitLabel: "per event",
+        description: "A premium cinematic photography and videography experience designed for grand weddings and special celebrations. Includes multiple-camera coverage, advanced cinematic filming, pre-event photoshoot, drone footage where legally permitted, luxury photo albums and professionally edited cinematic films.",
         features: [
-          "4-member cinema crew (2 photo, 2 cinema rigs)",
-          "Licensed 4K aerial drone venue & baraat sweeps",
-          "Same-day edited 60-second celebration teaser",
-          "Theatrical 12-min wedding/event film + raw archive",
-          "2 luxury Italian-bound heirloom photo albums"
+          "Multiple professional photographers",
+          "Multiple-camera videography",
+          "Candid and traditional photography",
+          "Pre-wedding or pre-event photoshoot",
+          "Cinematic wedding or event film",
+          "Drone photography and videography where permitted",
+          "Premium wedding photo albums",
+          "Advanced video editing and colour grading",
+          "Complete digital photo and video delivery"
         ]
       }
     ]
@@ -751,6 +996,40 @@ function inferPackageRank(packageName) {
   if (lower.includes("luxury") || lower.includes("royal")) return 3;
   if (lower.includes("standard") || lower.includes("premium")) return 2;
   return 1;
+}
+function calculateServiceCustomizationEstimate(input) {
+  const basePackagePrice = Math.max(0, Math.round(Number(input.basePackagePrice) || 0));
+  let additionalChargesTotal = 0;
+  let requiresAdminApproval = false;
+  const quoteReasons = [];
+  for (const addon of input.selectedAddons) {
+    if (addon.requiresQuote || addon.price === null || !Number.isFinite(Number(addon.price))) {
+      requiresAdminApproval = true;
+      quoteReasons.push(addon.name);
+    } else {
+      additionalChargesTotal += Math.max(0, Math.round(Number(addon.price)));
+    }
+  }
+  if (input.requestedArtistOrDirector?.trim()) {
+    requiresAdminApproval = true;
+    quoteReasons.push("Artist / Music Director booking request");
+  }
+  if (input.coverageDuration === "Multi-Day Coverage") {
+    requiresAdminApproval = true;
+    quoteReasons.push("Multi-day coverage schedule");
+  }
+  if (input.customNotes?.trim()) {
+    requiresAdminApproval = true;
+    quoteReasons.push("Custom requirements note");
+  }
+  const knownSubtotal = basePackagePrice + additionalChargesTotal;
+  return {
+    basePackagePrice,
+    additionalChargesTotal,
+    estimatedPrice: requiresAdminApproval ? null : knownSubtotal,
+    requiresAdminApproval,
+    pricingReason: requiresAdminApproval ? `${quoteReasons.join(", ")} require separate admin quotation & availability verification (published base + fixed add-ons subtotal: \u20B9${knownSubtotal.toLocaleString("en-IN")}).` : "Valid instant estimate calculated from published package rate and fixed additional services."
+  };
 }
 function calculateTravelCustomizationEstimate(input) {
   const travellers = Math.max(1, Math.floor(Number(input.travellers) || 1));
@@ -1381,6 +1660,23 @@ var INITIAL_TRAVEL_DESTINATIONS = [
 function cloneData(value) {
   return structuredClone(value);
 }
+var CURRENT_CATALOG_VERSION = 2;
+function deduplicatePlans(plans) {
+  const seenIds = /* @__PURE__ */ new Set();
+  const seenNames = /* @__PURE__ */ new Set();
+  const unique = [];
+  for (const plan of plans) {
+    const normId = (plan.id || "").trim().toLowerCase();
+    const normName = (plan.name || "").trim().toLowerCase();
+    if (!normId || !normName || seenIds.has(normId) || seenNames.has(normName)) {
+      continue;
+    }
+    seenIds.add(normId);
+    seenNames.add(normName);
+    unique.push(plan);
+  }
+  return unique;
+}
 function deduplicateDestinations(list) {
   const seenIds = /* @__PURE__ */ new Set();
   const seenNames = /* @__PURE__ */ new Set();
@@ -1400,9 +1696,11 @@ function deduplicateDestinations(list) {
 var EventNestStore = class {
   constructor(options = {}) {
     this.dbPath = options.dbPath === void 0 ? null : options.dbPath;
+    this.catalogVersion = CURRENT_CATALOG_VERSION;
     this.services = cloneData(INITIAL_SERVICES);
     this.destinations = deduplicateDestinations(cloneData(INITIAL_TRAVEL_DESTINATIONS));
     this.customizations = [];
+    this.serviceCustomizations = [];
     this.concerts = [];
     this.bookings = [];
     this.tickets = [];
@@ -1423,14 +1721,15 @@ var EventNestStore = class {
       }
       const raw = fs.readFileSync(this.dbPath, "utf8");
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed.services) && parsed.services.length > 0) {
-        this.services = parsed.services;
-      }
+      const diskVersion = typeof parsed.catalogVersion === "number" ? parsed.catalogVersion : 1;
       if (Array.isArray(parsed.destinations) && parsed.destinations.length > 0) {
         this.destinations = deduplicateDestinations(parsed.destinations);
       }
       if (Array.isArray(parsed.customizations)) {
         this.customizations = parsed.customizations;
+      }
+      if (Array.isArray(parsed.serviceCustomizations)) {
+        this.serviceCustomizations = parsed.serviceCustomizations;
       }
       if (Array.isArray(parsed.concerts)) {
         this.concerts = parsed.concerts;
@@ -1455,6 +1754,20 @@ var EventNestStore = class {
           longitude: Number.isFinite(Number(parsed.officeSettings.longitude)) ? Number(parsed.officeSettings.longitude) : DEFAULT_OFFICE_SETTINGS.longitude
         };
       }
+      if (diskVersion >= CURRENT_CATALOG_VERSION && Array.isArray(parsed.services) && parsed.services.length > 0) {
+        this.services = parsed.services.map((svc) => ({
+          ...svc,
+          plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : [])
+        }));
+        this.catalogVersion = diskVersion;
+      } else {
+        const existingTravel = Array.isArray(parsed.services) ? parsed.services.find((s) => s.id === "travel") : void 0;
+        this.services = cloneData(INITIAL_SERVICES).map(
+          (svc) => svc.id === "travel" && existingTravel ? { ...svc, ...existingTravel } : svc
+        );
+        this.catalogVersion = CURRENT_CATALOG_VERSION;
+        this.persistToDisk();
+      }
     } catch {
       this.persistToDisk();
     }
@@ -1464,9 +1777,11 @@ var EventNestStore = class {
     try {
       fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
       const payload = {
+        catalogVersion: this.catalogVersion,
         services: this.services,
         destinations: this.destinations,
         customizations: this.customizations,
+        serviceCustomizations: this.serviceCustomizations,
         concerts: this.concerts,
         bookings: this.bookings,
         tickets: this.tickets,
@@ -1513,6 +1828,7 @@ var EventNestStore = class {
       services: cloneData(this.services),
       destinations: cloneData(this.destinations),
       customizations: cloneData(this.customizations),
+      serviceCustomizations: cloneData(this.serviceCustomizations),
       concerts: cloneData(this.concerts),
       bookings: cloneData(this.bookings),
       tickets: cloneData(this.tickets),
@@ -1802,7 +2118,22 @@ var EventNestStore = class {
       planName = input.planName || plan.name;
     }
     const guestCount = Math.max(1, Math.floor(Number(input.guestCount) || 1));
-    const totalAmount = service.isPerPerson ? unitPrice * guestCount : unitPrice;
+    const baseTotal = service.isPerPerson ? unitPrice * guestCount : unitPrice;
+    const requestedAddonIds = Array.isArray(input.selectedAddonIds) ? Array.from(new Set(input.selectedAddonIds.map((id) => String(id).trim()).filter(Boolean))) : [];
+    const availableAddons = service.additionalServices ?? [];
+    const matchedAddons = [];
+    for (const addonId of requestedAddonIds) {
+      const foundAddon = availableAddons.find((a) => a.id === addonId);
+      if (foundAddon && !foundAddon.requiresQuote && typeof foundAddon.price === "number" && Number.isFinite(foundAddon.price)) {
+        matchedAddons.push({
+          id: foundAddon.id,
+          name: foundAddon.name,
+          price: Math.max(0, Math.round(foundAddon.price))
+        });
+      }
+    }
+    const additionalCharges = matchedAddons.reduce((sum, item) => sum + item.price, 0);
+    const totalAmount = baseTotal + additionalCharges;
     const advanceAmount = Math.round(totalAmount * 0.3);
     const booking = {
       id: input.id || `MMB-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(4200 + Math.random() * 5700)}`,
@@ -1818,6 +2149,10 @@ var EventNestStore = class {
       customerEmail: input.customerEmail.trim(),
       customerPhone: input.customerPhone.trim(),
       notes: input.notes?.trim() || void 0,
+      selectedAddons: matchedAddons.length > 0 ? matchedAddons : void 0,
+      additionalCharges: additionalCharges > 0 ? additionalCharges : void 0,
+      eventType: typeof input.eventType === "string" && input.eventType.trim() ? input.eventType.trim() : void 0,
+      coverageDuration: typeof input.coverageDuration === "string" && input.coverageDuration.trim() ? input.coverageDuration.trim() : void 0,
       totalAmount,
       advanceAmount,
       status: "pending",
@@ -1915,15 +2250,20 @@ var EventNestStore = class {
   addServicePlan(serviceId, input) {
     const svc = this.services.find((s) => s.id === serviceId);
     if (!svc || !input.name?.trim()) return null;
+    const cleanName = input.name.trim();
+    const duplicate = svc.plans.some(
+      (p) => p.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (duplicate) return null;
     const newPlan = {
       id: `${serviceId.slice(0, 3)}-${Date.now().toString().slice(-5)}`,
-      name: input.name.trim(),
+      name: cleanName,
       subtitle: input.subtitle?.trim() || void 0,
       price: Math.max(500, Math.round(Number(input.price) || 5e3)),
       unitLabel: input.unitLabel?.trim() || (svc.isPerPerson ? "per person" : "per event"),
       isPopular: Boolean(input.isPopular),
-      description: input.description?.trim() || `${input.name.trim()} event package.`,
-      features: Array.isArray(input.features) && input.features.length > 0 ? input.features.map((f) => f.trim()).filter(Boolean) : ["Dedicated event coordinator", "Transparent INR pricing"]
+      description: input.description?.trim() || `${cleanName} event package.`,
+      features: Array.isArray(input.features) && input.features.length > 0 ? input.features.map((f) => String(f).trim()).filter(Boolean) : ["Dedicated event coordinator", "Transparent INR pricing"]
     };
     if (newPkgOrPlanIsPopular(newPlan)) {
       svc.plans = svc.plans.map((p) => ({ ...p, isPopular: false }));
@@ -1940,12 +2280,14 @@ var EventNestStore = class {
     if (!exists) return null;
     svc.plans = svc.plans.map((p) => {
       if (p.id === planId) {
+        const sanitizedFeatures = Array.isArray(updates.features) ? updates.features.map((f) => String(f).trim()).filter(Boolean) : p.features;
         return {
           ...p,
           name: typeof updates.name === "string" && updates.name.trim() ? updates.name.trim() : p.name,
           subtitle: typeof updates.subtitle === "string" ? updates.subtitle.trim() || void 0 : p.subtitle,
           price: typeof updates.price === "number" && Number.isFinite(updates.price) ? Math.max(500, Math.round(updates.price)) : p.price,
           description: typeof updates.description === "string" && updates.description.trim() ? updates.description.trim() : p.description,
+          features: sanitizedFeatures.length > 0 ? sanitizedFeatures : p.features,
           isPopular: typeof updates.isPopular === "boolean" ? updates.isPopular : p.isPopular
         };
       }
@@ -1964,6 +2306,142 @@ var EventNestStore = class {
     svc.startingPrice = svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price)) : 0;
     this.persistToDisk();
     return cloneData(svc);
+  }
+  addServiceAddon(serviceId, input) {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc || !input.name?.trim()) return null;
+    const requiresQuote = Boolean(input.requiresQuote) || input.price === null || input.price === void 0;
+    const addon = {
+      id: `${serviceId.slice(0, 3)}-addon-${Date.now().toString().slice(-5)}`,
+      name: input.name.trim(),
+      description: input.description?.trim() || void 0,
+      price: requiresQuote ? null : Math.max(500, Math.round(Number(input.price) || 0)),
+      unitLabel: input.unitLabel?.trim() || (requiresQuote ? "custom quote" : "per event"),
+      requiresQuote,
+      available: input.available !== false
+    };
+    svc.additionalServices = [...svc.additionalServices ?? [], addon];
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+  updateServiceAddon(serviceId, addonId, updates) {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    const addons = svc.additionalServices ?? [];
+    if (!addons.some((a) => a.id === addonId)) return null;
+    svc.additionalServices = addons.map((addon) => {
+      if (addon.id !== addonId) return addon;
+      const nextRequiresQuote = typeof updates.requiresQuote === "boolean" ? updates.requiresQuote : Boolean(addon.requiresQuote);
+      return {
+        ...addon,
+        name: typeof updates.name === "string" && updates.name.trim() ? updates.name.trim() : addon.name,
+        description: typeof updates.description === "string" ? updates.description.trim() || void 0 : addon.description,
+        price: nextRequiresQuote ? null : typeof updates.price === "number" && Number.isFinite(updates.price) ? Math.max(500, Math.round(updates.price)) : addon.price,
+        unitLabel: typeof updates.unitLabel === "string" && updates.unitLabel.trim() ? updates.unitLabel.trim() : addon.unitLabel,
+        requiresQuote: nextRequiresQuote,
+        available: typeof updates.available === "boolean" ? updates.available : addon.available
+      };
+    });
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+  deleteServiceAddon(serviceId, addonId) {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    const prev = svc.additionalServices ?? [];
+    const next = prev.filter((a) => a.id !== addonId);
+    if (next.length === prev.length) return null;
+    svc.additionalServices = next;
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+  updateServiceAvailability(serviceId, updates) {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    if (typeof updates.availabilityStatus === "string") {
+      svc.availabilityStatus = updates.availabilityStatus.trim() || void 0;
+    }
+    if (typeof updates.availabilityNote === "string") {
+      svc.availabilityNote = updates.availabilityNote.trim() || void 0;
+    }
+    if (typeof updates.disclaimer === "string") {
+      svc.disclaimer = updates.disclaimer.trim() || void 0;
+    }
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+  addServiceCustomization(input) {
+    if (!input?.serviceId || !input.planId || !input.customerName?.trim() || !input.customerEmail?.trim() || !input.location?.trim() || !input.eventDate?.trim()) {
+      return {
+        ok: false,
+        error: "Service, plan, event date, location, customer name and email are required.",
+        statusCode: 400
+      };
+    }
+    const service = this.services.find((s) => s.id === input.serviceId);
+    if (!service) {
+      return { ok: false, error: "Selected service does not exist.", statusCode: 404 };
+    }
+    const plan = service.plans.find((p) => p.id === input.planId);
+    if (!plan) {
+      return { ok: false, error: "Selected plan does not exist.", statusCode: 404 };
+    }
+    const addonMap = new Map((service.additionalServices ?? []).map((a) => [a.id, a]));
+    const selectedAddons = Array.from(new Set(input.selectedAddonIds ?? [])).map((id) => addonMap.get(id)).filter((a) => Boolean(a)).map((a) => ({
+      id: a.id,
+      name: a.name,
+      price: a.requiresQuote ? null : a.price,
+      requiresQuote: Boolean(a.requiresQuote || a.price === null)
+    }));
+    const estimate = calculateServiceCustomizationEstimate({
+      basePackagePrice: plan.price,
+      selectedAddons,
+      customNotes: input.customNotes || "",
+      requestedArtistOrDirector: input.requestedArtistOrDirector || "",
+      coverageDuration: input.coverageDuration || ""
+    });
+    const request = {
+      id: `SCUST-${Date.now().toString().slice(-6)}`,
+      serviceId: service.id,
+      serviceTitle: service.title,
+      planId: plan.id,
+      planName: plan.name,
+      basePackagePrice: plan.price,
+      eventDate: input.eventDate.trim(),
+      location: input.location.trim(),
+      expectedGuests: Math.max(1, Math.floor(Number(input.expectedGuests) || 50)),
+      eventType: input.eventType?.trim() || void 0,
+      coverageDuration: input.coverageDuration?.trim() || void 0,
+      requestedArtistOrDirector: input.requestedArtistOrDirector?.trim() || void 0,
+      selectedAddons,
+      additionalChargesTotal: estimate.additionalChargesTotal,
+      customNotes: input.customNotes?.trim() || "",
+      estimatedPrice: estimate.estimatedPrice,
+      requiresAdminApproval: estimate.requiresAdminApproval,
+      customerName: input.customerName.trim(),
+      customerEmail: input.customerEmail.trim(),
+      customerPhone: input.customerPhone?.trim() || "",
+      status: "pending_quote",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
+    };
+    this.serviceCustomizations = [request, ...this.serviceCustomizations];
+    this.persistToDisk();
+    return { ok: true, request: cloneData(request) };
+  }
+  reviewServiceCustomization(id, status, quotedPrice, adminNote) {
+    const req = this.serviceCustomizations.find((c) => c.id === id);
+    if (!req) return null;
+    req.status = status;
+    if (typeof quotedPrice === "number" && Number.isFinite(quotedPrice) && quotedPrice > 0) {
+      req.quotedPrice = Math.round(quotedPrice);
+    } else if (status === "approved" && req.estimatedPrice) {
+      req.quotedPrice = req.estimatedPrice;
+    }
+    if (typeof adminNote === "string") {
+      req.adminNote = adminNote.trim() || void 0;
+    }
+    this.persistToDisk();
+    return cloneData(req);
   }
   updateConcertPrices(concertId, tierPrices) {
     const concert = this.concerts.find((c) => c.id === concertId);
@@ -2282,6 +2760,14 @@ async function createServerApp(options = {}) {
     }
     res.status(201).json({ request: result.request });
   });
+  app.post("/api/services/customizations", (req, res) => {
+    const result = store.addServiceCustomization(req.body);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ request: result.request });
+  });
   app.get("/api/admin/session", (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     const session = auth.getSessionFromRequest(req);
@@ -2409,7 +2895,7 @@ async function createServerApp(options = {}) {
       const serviceId = req.params.serviceId;
       const updated = store.addServicePlan(serviceId, req.body);
       if (!updated) {
-        res.status(400).json({ error: "Unable to add service plan." });
+        res.status(400).json({ error: "Unable to add service plan (check name or duplicates)." });
         return;
       }
       res.status(201).json({ service: updated });
@@ -2427,6 +2913,7 @@ async function createServerApp(options = {}) {
         subtitle: req.body?.subtitle,
         price: req.body?.price,
         description: req.body?.description,
+        features: req.body?.features,
         isPopular: req.body?.isPopular
       });
       if (!updated) {
@@ -2449,6 +2936,91 @@ async function createServerApp(options = {}) {
         return;
       }
       res.json({ service: updated });
+    }
+  );
+  app.post(
+    "/api/admin/services/:serviceId/addons",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.addServiceAddon(req.params.serviceId, req.body);
+      if (!updated) {
+        res.status(400).json({ error: "Unable to add additional service item." });
+        return;
+      }
+      res.status(201).json({ service: updated });
+    }
+  );
+  app.patch(
+    "/api/admin/services/:serviceId/addons/:addonId",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.updateServiceAddon(
+        req.params.serviceId,
+        req.params.addonId,
+        req.body ?? {}
+      );
+      if (!updated) {
+        res.status(404).json({ error: "Additional service item not found." });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+  app.delete(
+    "/api/admin/services/:serviceId/addons/:addonId",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.deleteServiceAddon(
+        req.params.serviceId,
+        req.params.addonId
+      );
+      if (!updated) {
+        res.status(404).json({ error: "Additional service item not found." });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+  app.patch(
+    "/api/admin/services/:serviceId/availability",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const updated = store.updateServiceAvailability(
+        req.params.serviceId,
+        req.body ?? {}
+      );
+      if (!updated) {
+        res.status(404).json({ error: "Service not found." });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+  app.patch(
+    "/api/admin/services/customizations/:id",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const status = req.body?.status;
+      if (status !== "approved" && status !== "rejected") {
+        res.status(400).json({ error: "Status must be approved or rejected." });
+        return;
+      }
+      const updated = store.reviewServiceCustomization(
+        req.params.id,
+        status,
+        req.body?.quotedPrice,
+        req.body?.adminNote
+      );
+      if (!updated) {
+        res.status(404).json({ error: "Service customization request not found." });
+        return;
+      }
+      res.json({ request: updated });
     }
   );
   app.patch(

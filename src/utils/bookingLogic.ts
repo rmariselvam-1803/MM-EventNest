@@ -18,10 +18,13 @@ export interface BookingTotals {
 export function calculateBookingTotals(
   planPrice: number,
   guestCount: number,
-  isPerPerson: boolean = false
+  isPerPerson: boolean = false,
+  additionalCharges: number = 0
 ): BookingTotals {
   const multiplier = isPerPerson ? Math.max(1, Math.floor(guestCount || 1)) : 1;
-  const subtotal = Math.max(0, Math.round(planPrice * multiplier));
+  const base = Math.max(0, Math.round(planPrice * multiplier));
+  const extras = Math.max(0, Math.round(additionalCharges || 0));
+  const subtotal = base + extras;
   const advanceAmount = Math.round(subtotal * 0.3);
   const balanceAmount = subtotal - advanceAmount;
   return { subtotal, advanceAmount, balanceAmount };
@@ -290,6 +293,66 @@ function inferPackageRank(packageName: string): number {
   if (lower.includes('luxury') || lower.includes('royal')) return 3;
   if (lower.includes('standard') || lower.includes('premium')) return 2;
   return 1;
+}
+
+export interface ServiceCustomizationEstimate {
+  basePackagePrice: number;
+  additionalChargesTotal: number;
+  estimatedPrice: number | null;
+  requiresAdminApproval: boolean;
+  pricingReason: string;
+}
+
+export function calculateServiceCustomizationEstimate(input: {
+  basePackagePrice: number;
+  selectedAddons: {
+    id: string;
+    name: string;
+    price: number | null;
+    requiresQuote?: boolean;
+  }[];
+  customNotes?: string;
+  requestedArtistOrDirector?: string;
+  coverageDuration?: string;
+}): ServiceCustomizationEstimate {
+  const basePackagePrice = Math.max(0, Math.round(Number(input.basePackagePrice) || 0));
+  let additionalChargesTotal = 0;
+  let requiresAdminApproval = false;
+  const quoteReasons: string[] = [];
+
+  for (const addon of input.selectedAddons) {
+    if (addon.requiresQuote || addon.price === null || !Number.isFinite(Number(addon.price))) {
+      requiresAdminApproval = true;
+      quoteReasons.push(addon.name);
+    } else {
+      additionalChargesTotal += Math.max(0, Math.round(Number(addon.price)));
+    }
+  }
+
+  if (input.requestedArtistOrDirector?.trim()) {
+    requiresAdminApproval = true;
+    quoteReasons.push('Artist / Music Director booking request');
+  }
+  if (input.coverageDuration === 'Multi-Day Coverage') {
+    requiresAdminApproval = true;
+    quoteReasons.push('Multi-day coverage schedule');
+  }
+  if (input.customNotes?.trim()) {
+    requiresAdminApproval = true;
+    quoteReasons.push('Custom requirements note');
+  }
+
+  const knownSubtotal = basePackagePrice + additionalChargesTotal;
+
+  return {
+    basePackagePrice,
+    additionalChargesTotal,
+    estimatedPrice: requiresAdminApproval ? null : knownSubtotal,
+    requiresAdminApproval,
+    pricingReason: requiresAdminApproval
+      ? `${quoteReasons.join(', ')} require separate admin quotation & availability verification (published base + fixed add-ons subtotal: ₹${knownSubtotal.toLocaleString('en-IN')}).`
+      : 'Valid instant estimate calculated from published package rate and fixed additional services.',
+  };
 }
 
 export function calculateTravelCustomizationEstimate(input: {

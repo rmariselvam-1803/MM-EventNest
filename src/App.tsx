@@ -13,6 +13,7 @@ import type {
   RoutePage,
   ScanLogEntry,
   SeatZone,
+  ServiceCustomizationRequest,
   ServiceId,
   ServiceItem,
   ServicePlan,
@@ -33,15 +34,18 @@ import {
   createAdminConcert,
   createAdminDestination,
   createAdminDestinationPackage,
+  createAdminServiceAddon,
   createAdminServicePlan,
   createContactInquiry,
   createCustomerBooking,
+  createServiceCustomization,
   createTravelCustomization,
   deleteAdminBooking,
   deleteAdminConcert,
   deleteAdminDestination,
   deleteAdminDestinationPackage,
   deleteAdminInquiry,
+  deleteAdminServiceAddon,
   deleteAdminServicePlan,
   fetchAdminDashboard,
   fetchAdminSession,
@@ -49,6 +53,7 @@ import {
   loginAdmin,
   logoutAdmin,
   purchaseConcertTickets,
+  reviewAdminServiceCustomization,
   reviewAdminTravelCustomization,
   updateAdminBookingStatus,
   updateAdminConcert,
@@ -57,6 +62,8 @@ import {
   updateAdminDestinationPackage,
   updateAdminInquiryStatus,
   updateAdminOfficeSettings,
+  updateAdminServiceAddon,
+  updateAdminServiceAvailability,
   updateAdminServicePlan,
   uploadTravelDestinationImage,
   verifyAdminTicket,
@@ -101,6 +108,7 @@ export default function App() {
   const [services, setServices] = useState<ServiceItem[]>(INITIAL_SERVICES);
   const [destinations, setDestinations] = useState<TravelDestination[]>(INITIAL_TRAVEL_DESTINATIONS);
   const [customizations, setCustomizations] = useState<TravelCustomizationRequest[]>([]);
+  const [serviceCustomizations, setServiceCustomizations] = useState<ServiceCustomizationRequest[]>([]);
   const [concerts, setConcerts] = useState<ConcertEvent[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [tickets, setTickets] = useState<TicketOrder[]>([]);
@@ -158,6 +166,7 @@ export default function App() {
       setServices(data.services);
       setDestinations(data.destinations ?? []);
       setCustomizations(data.customizations ?? []);
+      setServiceCustomizations(data.serviceCustomizations ?? []);
       setConcerts(data.concerts);
       setBookings(data.bookings);
       setTickets(data.tickets);
@@ -480,6 +489,7 @@ export default function App() {
       subtitle?: string;
       price: number;
       description: string;
+      features?: string[];
       isPopular?: boolean;
     }
   ) => {
@@ -509,6 +519,114 @@ export default function App() {
       addToast('info', 'Service Plan Deleted', 'Plan removed from storefront.');
     } catch (err) {
       handleAdminApiError(err, 'Unable to Delete Service Plan');
+    }
+  };
+
+  const handleAddServiceAddon = async (
+    serviceId: ServiceId,
+    addon: {
+      name: string;
+      description?: string;
+      price?: number | null;
+      unitLabel?: string;
+      requiresQuote?: boolean;
+      available?: boolean;
+    }
+  ) => {
+    try {
+      const { service } = await createAdminServiceAddon(serviceId, addon);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('success', 'Additional Service Added', `${addon.name} synced to storefront.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Add Additional Service');
+    }
+  };
+
+  const handleUpdateServiceAddon = async (
+    serviceId: ServiceId,
+    addonId: string,
+    updates: {
+      name?: string;
+      description?: string;
+      price?: number | null;
+      unitLabel?: string;
+      requiresQuote?: boolean;
+      available?: boolean;
+    }
+  ) => {
+    try {
+      const { service } = await updateAdminServiceAddon(serviceId, addonId, updates);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('success', 'Additional Service Updated', 'Changes synced to database and storefront.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Additional Service');
+    }
+  };
+
+  const handleDeleteServiceAddon = async (serviceId: ServiceId, addonId: string) => {
+    try {
+      const { service } = await deleteAdminServiceAddon(serviceId, addonId);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('info', 'Additional Service Removed', 'Item deleted from database.');
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Additional Service');
+    }
+  };
+
+  const handleUpdateServiceAvailability = async (
+    serviceId: ServiceId,
+    updates: { availabilityStatus?: string; availabilityNote?: string; disclaimer?: string }
+  ) => {
+    try {
+      const { service } = await updateAdminServiceAvailability(serviceId, updates);
+      setServices((prev) => prev.map((svc) => (svc.id === serviceId ? service : svc)));
+      addToast('success', 'Availability Saved', `${service.shortTitle} status updated.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Availability');
+    }
+  };
+
+  const handleSubmitServiceCustomization = async (input: {
+    serviceId: ServiceId;
+    planId: string;
+    eventDate: string;
+    location: string;
+    expectedGuests: number;
+    eventType?: string;
+    coverageDuration?: string;
+    requestedArtistOrDirector?: string;
+    selectedAddonIds?: string[];
+    customNotes?: string;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+  }): Promise<ServiceCustomizationRequest> => {
+    const { request } = await createServiceCustomization(input);
+    setServiceCustomizations((prev) => [request, ...prev]);
+    addToast(
+      'success',
+      request.requiresAdminApproval ? 'Quotation Request Submitted' : 'Custom Request Submitted',
+      `${request.id} — ${request.serviceTitle} (${request.planName})`
+    );
+    return request;
+  };
+
+  const handleReviewServiceCustomization = async (
+    id: string,
+    status: 'approved' | 'rejected',
+    quotedPrice?: number,
+    adminNote?: string
+  ) => {
+    try {
+      const { request } = await reviewAdminServiceCustomization(id, status, quotedPrice, adminNote);
+      setServiceCustomizations((prev) => prev.map((r) => (r.id === id ? request : r)));
+      addToast(
+        status === 'approved' ? 'success' : 'warning',
+        status === 'approved' ? 'Quotation Approved' : 'Quotation Rejected',
+        `Request ${id} updated in database.`
+      );
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Update Quotation');
     }
   };
 
@@ -877,6 +995,7 @@ export default function App() {
             services={services}
             destinations={destinations}
             customizations={customizations}
+            serviceCustomizations={serviceCustomizations}
             concerts={concerts}
             tickets={tickets}
             inquiries={inquiries}
@@ -889,6 +1008,11 @@ export default function App() {
             onAddServicePlan={handleAddServicePlan}
             onUpdateServicePlan={handleUpdateServicePlan}
             onDeleteServicePlan={handleDeleteServicePlan}
+            onAddServiceAddon={handleAddServiceAddon}
+            onUpdateServiceAddon={handleUpdateServiceAddon}
+            onDeleteServiceAddon={handleDeleteServiceAddon}
+            onUpdateServiceAvailability={handleUpdateServiceAvailability}
+            onReviewServiceCustomization={handleReviewServiceCustomization}
             onUploadTravelImage={handleUploadTravelImage}
             onAddDestination={handleAddDestination}
             onUpdateDestination={handleUpdateDestination}
@@ -962,6 +1086,7 @@ export default function App() {
                 onBookPlan={handleStartBooking}
                 onNavigate={(page) => navigateTo(page)}
                 onSubmitTravelCustomization={handleSubmitTravelCustomization}
+                onSubmitServiceCustomization={handleSubmitServiceCustomization}
               />
             )}
 

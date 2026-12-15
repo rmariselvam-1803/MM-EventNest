@@ -81,6 +81,9 @@ export function BookingFormPage({
     customerEmail: '',
     customerPhone: '',
     notes: '',
+    selectedAddonIds: [],
+    eventType: 'Wedding',
+    coverageDuration: 'Full Day (8 hrs)',
   });
 
   const activeService = useMemo(
@@ -124,14 +127,31 @@ export function BookingFormPage({
     [activePlansList, draft.planId, activeService.startingPrice]
   );
 
+  const selectedAddons = useMemo(() => {
+    const ids = new Set(draft.selectedAddonIds ?? []);
+    return (activeService.additionalServices ?? []).filter(
+      (a) =>
+        ids.has(a.id) &&
+        !a.requiresQuote &&
+        typeof a.price === 'number' &&
+        Number.isFinite(a.price)
+    );
+  }, [activeService.additionalServices, draft.selectedAddonIds]);
+
+  const additionalCharges = useMemo(
+    () => selectedAddons.reduce((sum, a) => sum + Math.round(Number(a.price) || 0), 0),
+    [selectedAddons]
+  );
+
   const totals = useMemo(
     () =>
       calculateBookingTotals(
         activePlan.price,
         draft.guestCount,
-        Boolean(activeService.isPerPerson)
+        Boolean(activeService.isPerPerson),
+        additionalCharges
       ),
-    [activePlan.price, draft.guestCount, activeService.isPerPerson]
+    [activePlan.price, draft.guestCount, activeService.isPerPerson, additionalCharges]
   );
 
   const handleServiceChange = (newServiceId: ServiceId) => {
@@ -146,6 +166,7 @@ export function BookingFormPage({
         city: activeDestination.name,
         venue: `${activeDestination.name} Curated Stay`,
         guestCount: 4,
+        selectedAddonIds: [],
       }));
     } else {
       const popular = svc.plans.find((p) => p.isPopular) || svc.plans[0];
@@ -154,6 +175,7 @@ export function BookingFormPage({
         serviceId: svc.id,
         planId: popular?.id || '',
         guestCount: svc.isPerPerson ? 4 : 150,
+        selectedAddonIds: [],
       }));
     }
     setErrors({});
@@ -210,11 +232,20 @@ export function BookingFormPage({
       customerEmail: draft.customerEmail.trim(),
       customerPhone: draft.customerPhone.trim(),
       notes: draft.notes.trim(),
+      selectedAddonIds: draft.selectedAddonIds,
+      selectedAddons: selectedAddons.map((a) => ({
+        id: a.id,
+        name: a.name,
+        price: Number(a.price) || 0,
+      })),
+      additionalCharges: additionalCharges > 0 ? additionalCharges : undefined,
+      eventType: activeService.id === 'photography' ? draft.eventType : undefined,
+      coverageDuration: activeService.id === 'photography' ? draft.coverageDuration : undefined,
       totalAmount: totals.subtotal,
       advanceAmount: totals.advanceAmount,
       status: 'pending',
       createdAt: new Date().toISOString().slice(0, 10),
-    };
+    } as Booking & { selectedAddonIds?: string[] };
 
     onCompleteBooking(newBooking);
     setConfirmedBooking(newBooking);
@@ -475,6 +506,86 @@ export function BookingFormPage({
                   </div>
                 </div>
 
+                {activeService.id !== 'travel' && (activePlan.description || activePlan.features.length > 0) && (
+                  <div className="rounded-2xl bg-[#FAF8F5] border border-[#1E1B4B]/10 p-4 space-y-2 text-xs">
+                    <p className="font-semibold text-[#1E1B4B]">
+                      {activePlan.name} Inclusions
+                    </p>
+                    {activePlan.description && (
+                      <p className="text-[#64748B] leading-relaxed">{activePlan.description}</p>
+                    )}
+                    {activePlan.features.length > 0 && (
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-[#1E293B]">
+                        {activePlan.features.map((f) => (
+                          <li key={f} className="flex items-start gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0 mt-0.5" />
+                            <span>{f}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {activeService.id !== 'travel' &&
+                  (activeService.additionalServices ?? []).filter(
+                    (a) => a.available !== false && !a.requiresQuote && a.price !== null
+                  ).length > 0 && (
+                    <div className="space-y-2.5">
+                      <span className="block text-sm font-medium text-[#1E1B4B]">
+                        Optional Additional Services (Shown Separately)
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {(activeService.additionalServices ?? [])
+                          .filter(
+                            (a) => a.available !== false && !a.requiresQuote && a.price !== null
+                          )
+                          .map((addon) => {
+                            const selected = (draft.selectedAddonIds ?? []).includes(addon.id);
+                            return (
+                              <label
+                                key={addon.id}
+                                className={`rounded-xl p-3 border text-xs cursor-pointer flex items-start gap-2.5 transition-colors ${
+                                  selected
+                                    ? 'border-[#4C1D95] bg-[#4C1D95]/5'
+                                    : 'border-[#1E1B4B]/10 hover:bg-[#FAF8F5]'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  onChange={() =>
+                                    setDraft((prev) => {
+                                      const cur = prev.selectedAddonIds ?? [];
+                                      return {
+                                        ...prev,
+                                        selectedAddonIds: cur.includes(addon.id)
+                                          ? cur.filter((x) => x !== addon.id)
+                                          : [...cur, addon.id],
+                                      };
+                                    })
+                                  }
+                                  className="mt-0.5 accent-[#4C1D95]"
+                                />
+                                <div className="flex-1 flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-[#1E1B4B]">{addon.name}</span>
+                                  <span className="font-bold text-[#4C1D95] tabular-nums shrink-0">
+                                    +{formatINR(Number(addon.price) || 0)}
+                                  </span>
+                                </div>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+
+                {activeService.disclaimer && (
+                  <p className="text-xs text-[#92400E] bg-[#FFFBEB] border border-[#D97706]/30 rounded-xl px-4 py-3">
+                    {activeService.disclaimer}
+                  </p>
+                )}
+
                 {activeService.isPerPerson && (
                   <div>
                     <label
@@ -593,6 +704,52 @@ export function BookingFormPage({
                     )}
                   </div>
                 </div>
+
+                {activeService.id === 'photography' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div>
+                      <label className="block text-sm font-medium text-[#1E1B4B] mb-1.5">
+                        Event Type
+                      </label>
+                      <select
+                        value={draft.eventType || 'Wedding'}
+                        onChange={(e) =>
+                          setDraft((prev) => ({ ...prev, eventType: e.target.value }))
+                        }
+                        className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 bg-[#FAF8F5] text-sm text-[#1E1B4B]"
+                      >
+                        {['Wedding', 'Engagement', 'Birthday', 'Corporate', 'Other'].map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-[#1E1B4B] mb-1.5">
+                        Photography Coverage Duration
+                      </label>
+                      <select
+                        value={draft.coverageDuration || 'Full Day (8 hrs)'}
+                        onChange={(e) =>
+                          setDraft((prev) => ({ ...prev, coverageDuration: e.target.value }))
+                        }
+                        className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 bg-[#FAF8F5] text-sm text-[#1E1B4B]"
+                      >
+                        {[
+                          'Half Day (4 hrs)',
+                          'Full Day (8 hrs)',
+                          'Extended (12 hrs)',
+                          'Multi-Day Coverage',
+                        ].map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label
@@ -834,6 +991,14 @@ export function BookingFormPage({
                   <span className="text-[#64748B]">Travelers</span>
                   <span className="font-medium text-[#1E1B4B] tabular-nums">
                     × {Math.max(1, draft.guestCount)}
+                  </span>
+                </div>
+              )}
+              {additionalCharges > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-[#64748B]">Additional Services ({selectedAddons.length})</span>
+                  <span className="font-medium text-[#4C1D95] tabular-nums">
+                    +{formatINR(additionalCharges)}
                   </span>
                 </div>
               )}

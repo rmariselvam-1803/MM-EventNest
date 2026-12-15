@@ -125,6 +125,15 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.status(201).json({ request: result.request });
   });
 
+  app.post('/api/services/customizations', (req, res) => {
+    const result = store.addServiceCustomization(req.body);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ request: result.request });
+  });
+
   // Admin Authentication Endpoints
   app.get('/api/admin/session', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -268,7 +277,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
       const serviceId = req.params.serviceId as ServiceId;
       const updated = store.addServicePlan(serviceId, req.body);
       if (!updated) {
-        res.status(400).json({ error: 'Unable to add service plan.' });
+        res.status(400).json({ error: 'Unable to add service plan (check name or duplicates).' });
         return;
       }
       res.status(201).json({ service: updated });
@@ -287,6 +296,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
         subtitle: req.body?.subtitle,
         price: req.body?.price,
         description: req.body?.description,
+        features: req.body?.features,
         isPopular: req.body?.isPopular,
       });
       if (!updated) {
@@ -310,6 +320,96 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
         return;
       }
       res.json({ service: updated });
+    }
+  );
+
+  app.post(
+    '/api/admin/services/:serviceId/addons',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const updated = store.addServiceAddon(req.params.serviceId as ServiceId, req.body);
+      if (!updated) {
+        res.status(400).json({ error: 'Unable to add additional service item.' });
+        return;
+      }
+      res.status(201).json({ service: updated });
+    }
+  );
+
+  app.patch(
+    '/api/admin/services/:serviceId/addons/:addonId',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const updated = store.updateServiceAddon(
+        req.params.serviceId as ServiceId,
+        req.params.addonId,
+        req.body ?? {}
+      );
+      if (!updated) {
+        res.status(404).json({ error: 'Additional service item not found.' });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+
+  app.delete(
+    '/api/admin/services/:serviceId/addons/:addonId',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const updated = store.deleteServiceAddon(
+        req.params.serviceId as ServiceId,
+        req.params.addonId
+      );
+      if (!updated) {
+        res.status(404).json({ error: 'Additional service item not found.' });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+
+  app.patch(
+    '/api/admin/services/:serviceId/availability',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const updated = store.updateServiceAvailability(
+        req.params.serviceId as ServiceId,
+        req.body ?? {}
+      );
+      if (!updated) {
+        res.status(404).json({ error: 'Service not found.' });
+        return;
+      }
+      res.json({ service: updated });
+    }
+  );
+
+  app.patch(
+    '/api/admin/services/customizations/:id',
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req: AdminAuthRequest, res: Response) => {
+      const status = req.body?.status;
+      if (status !== 'approved' && status !== 'rejected') {
+        res.status(400).json({ error: 'Status must be approved or rejected.' });
+        return;
+      }
+      const updated = store.reviewServiceCustomization(
+        req.params.id,
+        status,
+        req.body?.quotedPrice,
+        req.body?.adminNote
+      );
+      if (!updated) {
+        res.status(404).json({ error: 'Service customization request not found.' });
+        return;
+      }
+      res.json({ request: updated });
     }
   );
 

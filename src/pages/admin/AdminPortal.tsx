@@ -22,6 +22,7 @@ import type {
   OfficeSettings,
   ScanLogEntry,
   SeatZone,
+  ServiceCustomizationRequest,
   ServiceId,
   ServiceItem,
   ServicePlan,
@@ -46,6 +47,7 @@ interface AdminPortalProps {
   services: ServiceItem[];
   destinations?: TravelDestination[];
   customizations?: TravelCustomizationRequest[];
+  serviceCustomizations?: ServiceCustomizationRequest[];
   concerts: ConcertEvent[];
   tickets: TicketOrder[];
   inquiries?: ContactInquiry[];
@@ -62,11 +64,46 @@ interface AdminPortalProps {
       subtitle?: string;
       price: number;
       description: string;
+      features?: string[];
       isPopular?: boolean;
     }
   ) => void;
   onUpdateServicePlan: (serviceId: ServiceId, plan: ServicePlan) => void;
   onDeleteServicePlan?: (serviceId: ServiceId, planId: string) => void;
+  onAddServiceAddon?: (
+    serviceId: ServiceId,
+    addon: {
+      name: string;
+      description?: string;
+      price?: number | null;
+      unitLabel?: string;
+      requiresQuote?: boolean;
+      available?: boolean;
+    }
+  ) => void;
+  onUpdateServiceAddon?: (
+    serviceId: ServiceId,
+    addonId: string,
+    updates: {
+      name?: string;
+      description?: string;
+      price?: number | null;
+      unitLabel?: string;
+      requiresQuote?: boolean;
+      available?: boolean;
+    }
+  ) => void;
+  onDeleteServiceAddon?: (serviceId: ServiceId, addonId: string) => void;
+  onUpdateServiceAvailability?: (
+    serviceId: ServiceId,
+    updates: { availabilityStatus?: string; availabilityNote?: string; disclaimer?: string }
+  ) => void;
+  onReviewServiceCustomization?: (
+    id: string,
+    status: 'approved' | 'rejected',
+    quotedPrice?: number,
+    adminNote?: string
+  ) => Promise<void> | void;
   onUploadTravelImage?: (dataUrl: string) => Promise<string>;
   onAddDestination?: (input: {
     name: string;
@@ -156,6 +193,7 @@ export function AdminPortal({
   services,
   destinations = [],
   customizations = [],
+  serviceCustomizations = [],
   concerts,
   tickets,
   inquiries = [],
@@ -168,6 +206,11 @@ export function AdminPortal({
   onAddServicePlan = () => {},
   onUpdateServicePlan,
   onDeleteServicePlan = () => {},
+  onAddServiceAddon = () => {},
+  onUpdateServiceAddon = () => {},
+  onDeleteServiceAddon = () => {},
+  onUpdateServiceAvailability = () => {},
+  onReviewServiceCustomization = () => {},
   onUploadTravelImage = async (d) => d,
   onAddDestination = () => {},
   onUpdateDestination = () => {},
@@ -339,10 +382,16 @@ export function AdminPortal({
           {activeTab === 'services' && (
             <AdminServices
               services={services}
+              serviceCustomizations={serviceCustomizations}
               onOpenTravelTab={() => setActiveTab('travel')}
               onAddPlan={onAddServicePlan}
               onUpdatePlan={onUpdateServicePlan}
               onDeletePlan={onDeleteServicePlan}
+              onAddAddon={onAddServiceAddon}
+              onUpdateAddon={onUpdateServiceAddon}
+              onDeleteAddon={onDeleteServiceAddon}
+              onUpdateAvailability={onUpdateServiceAvailability}
+              onReviewCustomization={onReviewServiceCustomization}
             />
           )}
           {activeTab === 'travel' && (

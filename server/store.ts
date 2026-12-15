@@ -13,6 +13,8 @@ import type {
   OfficeSettings,
   ScanLogEntry,
   SeatZone,
+  ServiceAddon,
+  ServiceCustomizationRequest,
   ServiceId,
   ServiceItem,
   ServicePlan,
@@ -24,6 +26,7 @@ import type {
   TravelTransportPreference,
 } from '../src/types.ts';
 import {
+  calculateServiceCustomizationEstimate,
   calculateTravelCustomizationEstimate,
   verifyPassScan,
   type ScanVerificationResult,
@@ -111,16 +114,62 @@ export interface NewTravelCustomizationInput {
   notes?: string;
 }
 
+export interface NewServiceAddonInput {
+  name: string;
+  description?: string;
+  price?: number | null;
+  unitLabel?: string;
+  requiresQuote?: boolean;
+  available?: boolean;
+}
+
+export interface NewServiceCustomizationInput {
+  serviceId: ServiceId;
+  planId: string;
+  eventDate: string;
+  location: string;
+  expectedGuests: number;
+  eventType?: string;
+  coverageDuration?: string;
+  requestedArtistOrDirector?: string;
+  selectedAddonIds?: string[];
+  customNotes?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+}
+
+const CURRENT_CATALOG_VERSION = 2;
+
 interface PersistedDatabase {
+  catalogVersion?: number;
   services: ServiceItem[];
   destinations: TravelDestination[];
   customizations: TravelCustomizationRequest[];
+  serviceCustomizations?: ServiceCustomizationRequest[];
   concerts: ConcertEvent[];
   bookings: Booking[];
   tickets: TicketOrder[];
   inquiries: ContactInquiry[];
   scanLogs: ScanLogEntry[];
   officeSettings?: OfficeSettings;
+}
+
+function deduplicatePlans(plans: ServicePlan[]): ServicePlan[] {
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const unique: ServicePlan[] = [];
+  for (const plan of plans) {
+    const normId = (plan.id || '').trim().toLowerCase();
+    const normName = (plan.name || '').trim().toLowerCase();
+    if (!normId || !normName || seenIds.has(normId) || seenNames.has(normName)) {
+      continue;
+    }
+    seenIds.add(normId);
+    seenNames.add(normName);
+    unique.push(plan);
+  }
+  return unique;
 }
 
 function deduplicateDestinations(list: TravelDestination[]): TravelDestination[] {
@@ -144,20 +193,24 @@ export class EventNestStore {
   private services: ServiceItem[];
   private destinations: TravelDestination[];
   private customizations: TravelCustomizationRequest[];
+  private serviceCustomizations: ServiceCustomizationRequest[];
   private concerts: ConcertEvent[];
   private bookings: Booking[];
   private tickets: TicketOrder[];
   private inquiries: ContactInquiry[];
   private scanLogs: ScanLogEntry[];
   private officeSettings: OfficeSettings;
+  private catalogVersion: number;
   private readonly dbPath: string | null;
 
   constructor(options: { dbPath?: string | null } = {}) {
     this.dbPath = options.dbPath === undefined ? null : options.dbPath;
 
+    this.catalogVersion = CURRENT_CATALOG_VERSION;
     this.services = cloneData(INITIAL_SERVICES);
     this.destinations = deduplicateDestinations(cloneData(INITIAL_TRAVEL_DESTINATIONS));
     this.customizations = [];
+    this.serviceCustomizations = [];
     this.concerts = [];
     this.bookings = [];
     this.tickets = [];
@@ -180,14 +233,15 @@ export class EventNestStore {
       }
       const raw = fs.readFileSync(this.dbPath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistedDatabase>;
-      if (Array.isArray(parsed.services) && parsed.services.length > 0) {
-        this.services = parsed.services;
-      }
+      const diskVersion = typeof parsed.catalogVersion === 'number' ? parsed.catalogVersion : 1;
       if (Array.isArray(parsed.destinations) && parsed.destinations.length > 0) {
         this.destinations = deduplicateDestinations(parsed.destinations);
       }
       if (Array.isArray(parsed.customizations)) {
         this.customizations = parsed.customizations;
+      }
+      if (Array.isArray(parsed.serviceCustomizations)) {
+        this.serviceCustomizations = parsed.serviceCustomizations;
       }
       if (Array.isArray(parsed.concerts)) {
         this.concerts = parsed.concerts;
@@ -216,6 +270,24 @@ export class EventNestStore {
             : DEFAULT_OFFICE_SETTINGS.longitude,
         };
       }
+
+      if (diskVersion >= CURRENT_CATALOG_VERSION && Array.isArray(parsed.services) && parsed.services.length > 0) {
+        this.services = parsed.services.map((svc) => ({
+          ...svc,
+          plans: deduplicatePlans(Array.isArray(svc.plans) ? svc.plans : []),
+        }));
+        this.catalogVersion = diskVersion;
+      } else {
+        // Upgrade outdated pre-v2 sample services cleanly while preserving custom travel destinations/bookings
+        const existingTravel = Array.isArray(parsed.services)
+          ? parsed.services.find((s) => s.id === 'travel')
+          : undefined;
+        this.services = cloneData(INITIAL_SERVICES).map((svc) =>
+          svc.id === 'travel' && existingTravel ? { ...svc, ...existingTravel } : svc
+        );
+        this.catalogVersion = CURRENT_CATALOG_VERSION;
+        this.persistToDisk();
+      }
     } catch {
       this.persistToDisk();
     }
@@ -226,9 +298,11 @@ export class EventNestStore {
     try {
       fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
       const payload: PersistedDatabase = {
+        catalogVersion: this.catalogVersion,
         services: this.services,
         destinations: this.destinations,
         customizations: this.customizations,
+        serviceCustomizations: this.serviceCustomizations,
         concerts: this.concerts,
         bookings: this.bookings,
         tickets: this.tickets,
@@ -287,6 +361,7 @@ export class EventNestStore {
     services: ServiceItem[];
     destinations: TravelDestination[];
     customizations: TravelCustomizationRequest[];
+    serviceCustomizations: ServiceCustomizationRequest[];
     concerts: ConcertEvent[];
     bookings: Booking[];
     tickets: TicketOrder[];
@@ -298,6 +373,7 @@ export class EventNestStore {
       services: cloneData(this.services),
       destinations: cloneData(this.destinations),
       customizations: cloneData(this.customizations),
+      serviceCustomizations: cloneData(this.serviceCustomizations),
       concerts: cloneData(this.concerts),
       bookings: cloneData(this.bookings),
       tickets: cloneData(this.tickets),
@@ -695,7 +771,30 @@ export class EventNestStore {
     }
 
     const guestCount = Math.max(1, Math.floor(Number(input.guestCount) || 1));
-    const totalAmount = service.isPerPerson ? unitPrice * guestCount : unitPrice;
+    const baseTotal = service.isPerPerson ? unitPrice * guestCount : unitPrice;
+
+    const requestedAddonIds = Array.isArray(input.selectedAddonIds)
+      ? Array.from(new Set(input.selectedAddonIds.map((id) => String(id).trim()).filter(Boolean)))
+      : [];
+    const availableAddons = service.additionalServices ?? [];
+    const matchedAddons: { id: string; name: string; price: number }[] = [];
+    for (const addonId of requestedAddonIds) {
+      const foundAddon = availableAddons.find((a) => a.id === addonId);
+      if (
+        foundAddon &&
+        !foundAddon.requiresQuote &&
+        typeof foundAddon.price === 'number' &&
+        Number.isFinite(foundAddon.price)
+      ) {
+        matchedAddons.push({
+          id: foundAddon.id,
+          name: foundAddon.name,
+          price: Math.max(0, Math.round(foundAddon.price)),
+        });
+      }
+    }
+    const additionalCharges = matchedAddons.reduce((sum, item) => sum + item.price, 0);
+    const totalAmount = baseTotal + additionalCharges;
     const advanceAmount = Math.round(totalAmount * 0.3);
 
     const booking: Booking = {
@@ -712,6 +811,13 @@ export class EventNestStore {
       customerEmail: input.customerEmail.trim(),
       customerPhone: input.customerPhone.trim(),
       notes: input.notes?.trim() || undefined,
+      selectedAddons: matchedAddons.length > 0 ? matchedAddons : undefined,
+      additionalCharges: additionalCharges > 0 ? additionalCharges : undefined,
+      eventType: typeof input.eventType === 'string' && input.eventType.trim() ? input.eventType.trim() : undefined,
+      coverageDuration:
+        typeof input.coverageDuration === 'string' && input.coverageDuration.trim()
+          ? input.coverageDuration.trim()
+          : undefined,
       totalAmount,
       advanceAmount,
       status: 'pending',
@@ -831,17 +937,23 @@ export class EventNestStore {
     const svc = this.services.find((s) => s.id === serviceId);
     if (!svc || !input.name?.trim()) return null;
 
+    const cleanName = input.name.trim();
+    const duplicate = svc.plans.some(
+      (p) => p.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (duplicate) return null;
+
     const newPlan: ServicePlan = {
       id: `${serviceId.slice(0, 3)}-${Date.now().toString().slice(-5)}`,
-      name: input.name.trim(),
+      name: cleanName,
       subtitle: input.subtitle?.trim() || undefined,
       price: Math.max(500, Math.round(Number(input.price) || 5000)),
       unitLabel: input.unitLabel?.trim() || (svc.isPerPerson ? 'per person' : 'per event'),
       isPopular: Boolean(input.isPopular),
-      description: input.description?.trim() || `${input.name.trim()} event package.`,
+      description: input.description?.trim() || `${cleanName} event package.`,
       features:
         Array.isArray(input.features) && input.features.length > 0
-          ? input.features.map((f) => f.trim()).filter(Boolean)
+          ? input.features.map((f) => String(f).trim()).filter(Boolean)
           : ['Dedicated event coordinator', 'Transparent INR pricing'],
     };
 
@@ -857,7 +969,9 @@ export class EventNestStore {
   updateServicePlan(
     serviceId: ServiceId,
     planId: string,
-    updates: Partial<Pick<ServicePlan, 'name' | 'subtitle' | 'price' | 'description' | 'isPopular'>>
+    updates: Partial<
+      Pick<ServicePlan, 'name' | 'subtitle' | 'price' | 'description' | 'features' | 'isPopular'>
+    >
   ): ServiceItem | null {
     const svc = this.services.find((s) => s.id === serviceId);
     if (!svc) return null;
@@ -867,6 +981,9 @@ export class EventNestStore {
 
     svc.plans = svc.plans.map((p) => {
       if (p.id === planId) {
+        const sanitizedFeatures = Array.isArray(updates.features)
+          ? updates.features.map((f) => String(f).trim()).filter(Boolean)
+          : p.features;
         return {
           ...p,
           name:
@@ -885,6 +1002,7 @@ export class EventNestStore {
             typeof updates.description === 'string' && updates.description.trim()
               ? updates.description.trim()
               : p.description,
+          features: sanitizedFeatures.length > 0 ? sanitizedFeatures : p.features,
           isPopular:
             typeof updates.isPopular === 'boolean' ? updates.isPopular : p.isPopular,
         };
@@ -908,6 +1026,195 @@ export class EventNestStore {
       svc.plans.length > 0 ? Math.min(...svc.plans.map((p) => p.price)) : 0;
     this.persistToDisk();
     return cloneData(svc);
+  }
+
+  addServiceAddon(serviceId: ServiceId, input: NewServiceAddonInput): ServiceItem | null {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc || !input.name?.trim()) return null;
+    const requiresQuote = Boolean(input.requiresQuote) || input.price === null || input.price === undefined;
+    const addon: ServiceAddon = {
+      id: `${serviceId.slice(0, 3)}-addon-${Date.now().toString().slice(-5)}`,
+      name: input.name.trim(),
+      description: input.description?.trim() || undefined,
+      price: requiresQuote ? null : Math.max(500, Math.round(Number(input.price) || 0)),
+      unitLabel: input.unitLabel?.trim() || (requiresQuote ? 'custom quote' : 'per event'),
+      requiresQuote,
+      available: input.available !== false,
+    };
+    svc.additionalServices = [...(svc.additionalServices ?? []), addon];
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+
+  updateServiceAddon(
+    serviceId: ServiceId,
+    addonId: string,
+    updates: Partial<NewServiceAddonInput>
+  ): ServiceItem | null {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    const addons = svc.additionalServices ?? [];
+    if (!addons.some((a) => a.id === addonId)) return null;
+    svc.additionalServices = addons.map((addon) => {
+      if (addon.id !== addonId) return addon;
+      const nextRequiresQuote =
+        typeof updates.requiresQuote === 'boolean' ? updates.requiresQuote : Boolean(addon.requiresQuote);
+      return {
+        ...addon,
+        name:
+          typeof updates.name === 'string' && updates.name.trim()
+            ? updates.name.trim()
+            : addon.name,
+        description:
+          typeof updates.description === 'string'
+            ? updates.description.trim() || undefined
+            : addon.description,
+        price: nextRequiresQuote
+          ? null
+          : typeof updates.price === 'number' && Number.isFinite(updates.price)
+          ? Math.max(500, Math.round(updates.price))
+          : addon.price,
+        unitLabel:
+          typeof updates.unitLabel === 'string' && updates.unitLabel.trim()
+            ? updates.unitLabel.trim()
+            : addon.unitLabel,
+        requiresQuote: nextRequiresQuote,
+        available: typeof updates.available === 'boolean' ? updates.available : addon.available,
+      };
+    });
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+
+  deleteServiceAddon(serviceId: ServiceId, addonId: string): ServiceItem | null {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    const prev = svc.additionalServices ?? [];
+    const next = prev.filter((a) => a.id !== addonId);
+    if (next.length === prev.length) return null;
+    svc.additionalServices = next;
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+
+  updateServiceAvailability(
+    serviceId: ServiceId,
+    updates: { availabilityStatus?: string; availabilityNote?: string; disclaimer?: string }
+  ): ServiceItem | null {
+    const svc = this.services.find((s) => s.id === serviceId);
+    if (!svc) return null;
+    if (typeof updates.availabilityStatus === 'string') {
+      svc.availabilityStatus = updates.availabilityStatus.trim() || undefined;
+    }
+    if (typeof updates.availabilityNote === 'string') {
+      svc.availabilityNote = updates.availabilityNote.trim() || undefined;
+    }
+    if (typeof updates.disclaimer === 'string') {
+      svc.disclaimer = updates.disclaimer.trim() || undefined;
+    }
+    this.persistToDisk();
+    return cloneData(svc);
+  }
+
+  addServiceCustomization(
+    input: NewServiceCustomizationInput
+  ):
+    | { ok: true; request: ServiceCustomizationRequest }
+    | { ok: false; error: string; statusCode: number } {
+    if (
+      !input?.serviceId ||
+      !input.planId ||
+      !input.customerName?.trim() ||
+      !input.customerEmail?.trim() ||
+      !input.location?.trim() ||
+      !input.eventDate?.trim()
+    ) {
+      return {
+        ok: false,
+        error: 'Service, plan, event date, location, customer name and email are required.',
+        statusCode: 400,
+      };
+    }
+
+    const service = this.services.find((s) => s.id === input.serviceId);
+    if (!service) {
+      return { ok: false, error: 'Selected service does not exist.', statusCode: 404 };
+    }
+    const plan = service.plans.find((p) => p.id === input.planId);
+    if (!plan) {
+      return { ok: false, error: 'Selected plan does not exist.', statusCode: 404 };
+    }
+
+    const addonMap = new Map((service.additionalServices ?? []).map((a) => [a.id, a]));
+    const selectedAddons = Array.from(new Set(input.selectedAddonIds ?? []))
+      .map((id) => addonMap.get(id))
+      .filter((a): a is ServiceAddon => Boolean(a))
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        price: a.requiresQuote ? null : a.price,
+        requiresQuote: Boolean(a.requiresQuote || a.price === null),
+      }));
+
+    const estimate = calculateServiceCustomizationEstimate({
+      basePackagePrice: plan.price,
+      selectedAddons,
+      customNotes: input.customNotes || '',
+      requestedArtistOrDirector: input.requestedArtistOrDirector || '',
+      coverageDuration: input.coverageDuration || '',
+    });
+
+    const request: ServiceCustomizationRequest = {
+      id: `SCUST-${Date.now().toString().slice(-6)}`,
+      serviceId: service.id,
+      serviceTitle: service.title,
+      planId: plan.id,
+      planName: plan.name,
+      basePackagePrice: plan.price,
+      eventDate: input.eventDate.trim(),
+      location: input.location.trim(),
+      expectedGuests: Math.max(1, Math.floor(Number(input.expectedGuests) || 50)),
+      eventType: input.eventType?.trim() || undefined,
+      coverageDuration: input.coverageDuration?.trim() || undefined,
+      requestedArtistOrDirector: input.requestedArtistOrDirector?.trim() || undefined,
+      selectedAddons,
+      additionalChargesTotal: estimate.additionalChargesTotal,
+      customNotes: input.customNotes?.trim() || '',
+      estimatedPrice: estimate.estimatedPrice,
+      requiresAdminApproval: estimate.requiresAdminApproval,
+      customerName: input.customerName.trim(),
+      customerEmail: input.customerEmail.trim(),
+      customerPhone: input.customerPhone?.trim() || '',
+      status: 'pending_quote',
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+
+    this.serviceCustomizations = [request, ...this.serviceCustomizations];
+    this.persistToDisk();
+    return { ok: true, request: cloneData(request) };
+  }
+
+  reviewServiceCustomization(
+    id: string,
+    status: 'approved' | 'rejected',
+    quotedPrice?: number,
+    adminNote?: string
+  ): ServiceCustomizationRequest | null {
+    const req = this.serviceCustomizations.find((c) => c.id === id);
+    if (!req) return null;
+
+    req.status = status;
+    if (typeof quotedPrice === 'number' && Number.isFinite(quotedPrice) && quotedPrice > 0) {
+      req.quotedPrice = Math.round(quotedPrice);
+    } else if (status === 'approved' && req.estimatedPrice) {
+      req.quotedPrice = req.estimatedPrice;
+    }
+    if (typeof adminNote === 'string') {
+      req.adminNote = adminNote.trim() || undefined;
+    }
+
+    this.persistToDisk();
+    return cloneData(req);
   }
 
   updateConcertPrices(

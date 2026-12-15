@@ -124,6 +124,48 @@ export interface ServicePlan {
   features: string[];
 }
 
+export interface ServiceAddon {
+  id: string;
+  name: string;
+  description?: string;
+  price: number | null;
+  unitLabel?: string;
+  requiresQuote?: boolean;
+  available?: boolean;
+}
+
+export interface ServiceCustomizationRequest {
+  id: string;
+  serviceId: ServiceId;
+  serviceTitle: string;
+  planId: string;
+  planName: string;
+  basePackagePrice: number;
+  eventDate: string;
+  location: string;
+  expectedGuests: number;
+  eventType?: string;
+  coverageDuration?: string;
+  requestedArtistOrDirector?: string;
+  selectedAddons: {
+    id: string;
+    name: string;
+    price: number | null;
+    requiresQuote: boolean;
+  }[];
+  additionalChargesTotal: number;
+  customNotes: string;
+  estimatedPrice: number | null;
+  requiresAdminApproval: boolean;
+  quotedPrice?: number;
+  adminNote?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  status: TravelQuotationStatus;
+  createdAt: string;
+}
+
 export interface AudienceTicketTier {
   zone: SeatZone;
   name: string;
@@ -143,6 +185,10 @@ export interface ServiceItem {
   iconName: 'Heart' | 'Compass' | 'Music' | 'Sparkles' | 'Camera';
   isPerPerson?: boolean;
   startingPrice: number;
+  disclaimer?: string;
+  availabilityStatus?: string;
+  availabilityNote?: string;
+  additionalServices?: ServiceAddon[];
   plans: ServicePlan[];
   audienceTiers?: AudienceTicketTier[];
 }
@@ -187,6 +233,11 @@ export interface Booking {
   customerPhone: string;
   notes?: string;
   totalAmount: number;
+  additionalCharges?: number;
+  selectedAddonIds?: string[];
+  selectedAddons?: { id: string; name: string; price: number }[];
+  eventType?: string;
+  coverageDuration?: string;
   advanceAmount: number;
   status: BookingStatus;
   createdAt: string;
@@ -245,6 +296,9 @@ export interface BookingDraft {
   customerEmail: string;
   customerPhone: string;
   notes: string;
+  selectedAddonIds?: string[];
+  eventType?: string;
+  coverageDuration?: string;
 }
 
 export interface PaymentInput {

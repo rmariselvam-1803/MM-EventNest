@@ -4,6 +4,7 @@ import { formatINR, calculateCountdown } from './format';
 import {
   calculateBookingTotals,
   calculateSeatsSummary,
+  calculateServiceCustomizationEstimate,
   calculateTravelCustomizationEstimate,
   extractPassCode,
   validateBookingStep,
@@ -271,4 +272,30 @@ test('verifyPassScan validates both concert tickets and wedding/party/travel eve
   const duplicateBookingRes = verifyPassScan('MMB-2026-4202', sampleTickets, sampleBookings);
   assert.equal(duplicateBookingRes.status, 'already_used');
   assert.equal(duplicateBookingRes.kind, 'booking');
+});
+
+test('calculateServiceCustomizationEstimate separates fixed additional charges and requires quote for celebrity/custom specs', () => {
+  const deterministic = calculateServiceCustomizationEstimate({
+    basePackagePrice: 19999,
+    selectedAddons: [
+      { id: 'wed-addon-flowers', name: 'Additional Flower Arrangements', price: 6500, requiresQuote: false },
+      { id: 'wed-addon-lighting', name: 'Lighting Arrangements', price: 7500, requiresQuote: false },
+    ],
+    customNotes: '',
+  });
+  assert.equal(deterministic.additionalChargesTotal, 14000);
+  assert.equal(deterministic.requiresAdminApproval, false);
+  assert.equal(deterministic.estimatedPrice, 33999);
+
+  const celebrityQuote = calculateServiceCustomizationEstimate({
+    basePackagePrice: 150000,
+    selectedAddons: [
+      { id: 'con-addon-band', name: 'Request Live Music Band', price: 28000, requiresQuote: false },
+      { id: 'con-addon-celebrity', name: 'Celebrity Artist', price: null, requiresQuote: true },
+    ],
+    requestedArtistOrDirector: 'A.R. Rahman',
+  });
+  assert.equal(celebrityQuote.additionalChargesTotal, 28000);
+  assert.equal(celebrityQuote.requiresAdminApproval, true);
+  assert.equal(celebrityQuote.estimatedPrice, null);
 });

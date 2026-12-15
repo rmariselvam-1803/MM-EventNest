@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type {
   RoutePage,
+  ServiceCustomizationRequest,
   ServiceId,
   ServiceItem,
   TravelAccommodationTier,
@@ -22,6 +23,7 @@ import type {
 import { formatINR } from '../utils/format';
 import { SmartImage } from '../components/SmartImage';
 import { ServiceIcon } from '../components/ServiceIcon';
+import { ServiceCustomizerModal } from '../components/ServiceCustomizerModal';
 import { TravelCustomizerModal } from '../components/TravelCustomizerModal';
 import { VenueMapModal } from '../components/VenueMapModal';
 
@@ -44,6 +46,21 @@ interface ServiceDetailPageProps {
     customerPhone: string;
     notes?: string;
   }) => Promise<TravelCustomizationRequest>;
+  onSubmitServiceCustomization?: (input: {
+    serviceId: ServiceId;
+    planId: string;
+    eventDate: string;
+    location: string;
+    expectedGuests: number;
+    eventType?: string;
+    coverageDuration?: string;
+    requestedArtistOrDirector?: string;
+    selectedAddonIds?: string[];
+    customNotes?: string;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+  }) => Promise<ServiceCustomizationRequest>;
 }
 
 export function ServiceDetailPage({
@@ -53,6 +70,7 @@ export function ServiceDetailPage({
   onBookPlan,
   onNavigate,
   onSubmitTravelCustomization,
+  onSubmitServiceCustomization,
 }: ServiceDetailPageProps) {
   const [regionFilter, setRegionFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -60,6 +78,7 @@ export function ServiceDetailPage({
     destinationId: string;
     packageId: string;
   } | null>(null);
+  const [serviceCustomizerPlanId, setServiceCustomizerPlanId] = useState<string | null>(null);
   const [mapDestination, setMapDestination] = useState<TravelDestination | null>(null);
 
   const regions = ['All', ...Array.from(new Set(destinations.map((d) => d.region)))];
@@ -514,22 +533,107 @@ export function ServiceDetailPage({
                     </ul>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onBookPlan(service.id, plan.id)}
-                    className={`mt-8 w-full py-3.5 px-6 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all ${
-                      isPopular
-                        ? 'btn-gold'
-                        : 'bg-[#1E1B4B] text-white hover:bg-[#4C1D95]'
-                    }`}
-                  >
-                    Book {plan.name} Plan
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                  </button>
+                  <div className="mt-8 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onBookPlan(service.id, plan.id)}
+                      className={`w-full py-3.5 px-6 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all ${
+                        isPopular
+                          ? 'btn-gold'
+                          : 'bg-[#1E1B4B] text-white hover:bg-[#4C1D95]'
+                      }`}
+                    >
+                      Book {plan.name} Plan
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    {onSubmitServiceCustomization && (
+                      <button
+                        type="button"
+                        onClick={() => setServiceCustomizerPlanId(plan.id)}
+                        className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-colors ${
+                          isPopular
+                            ? 'border-white/25 text-white hover:bg-white/10'
+                            : 'border-[#1E1B4B]/15 text-[#1E1B4B] hover:bg-[#FAF8F5]'
+                        }`}
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                        Customize / Request Quote
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
+
+          {service.disclaimer && (
+            <div className="mt-8 rounded-2xl bg-[#FFFBEB] border border-[#D97706]/30 p-5 text-xs sm:text-sm text-[#92400E] leading-relaxed">
+              <strong className="font-bold text-[#78350F]">Important Celebrity &amp; Artist Notice: </strong>
+              {service.disclaimer}
+            </div>
+          )}
+
+          {(service.additionalServices ?? []).filter((a) => a.available !== false).length > 0 && (
+            <div className="mt-12 bg-white rounded-3xl p-7 sm:p-9 luxury-shadow border border-[#1E1B4B]/8 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#4C1D95]">
+                    Additional Services &amp; Custom Options
+                  </p>
+                  <h3 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E1B4B] mt-1">
+                    Enhance Your {service.shortTitle} Experience
+                  </h3>
+                  {service.availabilityNote && (
+                    <p className="text-xs text-[#64748B] mt-1">{service.availabilityNote}</p>
+                  )}
+                </div>
+                {onSubmitServiceCustomization && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setServiceCustomizerPlanId(
+                        service.plans.find((p) => p.isPopular)?.id || service.plans[0]?.id || ''
+                      )
+                    }
+                    className="btn-gold px-5 py-3 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shrink-0 self-start sm:self-auto"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+                    Customize &amp; Request Quote
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {(service.additionalServices ?? [])
+                  .filter((a) => a.available !== false)
+                  .map((addon) => (
+                    <div
+                      key={addon.id}
+                      className="rounded-2xl bg-[#FAF8F5] border border-[#1E1B4B]/10 p-4 flex flex-col justify-between gap-2"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm font-bold text-[#1E1B4B]">{addon.name}</p>
+                          <span className="text-xs font-bold text-[#4C1D95] shrink-0 tabular-nums">
+                            {addon.requiresQuote || addon.price === null
+                              ? 'Custom Quote'
+                              : formatINR(addon.price)}
+                          </span>
+                        </div>
+                        {addon.description && (
+                          <p className="text-xs text-[#64748B] mt-1.5 leading-relaxed">
+                            {addon.description}
+                          </p>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-medium text-[#475569]">
+                        {addon.unitLabel || (addon.requiresQuote ? 'Quoted separately' : 'Add-on service')}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -590,6 +694,15 @@ export function ServiceDetailPage({
             </div>
           </div>
         </section>
+      )}
+
+      {serviceCustomizerPlanId && onSubmitServiceCustomization && (
+        <ServiceCustomizerModal
+          service={service}
+          initialPlanId={serviceCustomizerPlanId}
+          onClose={() => setServiceCustomizerPlanId(null)}
+          onSubmitCustomization={onSubmitServiceCustomization}
+        />
       )}
 
       {customizerTarget && onSubmitTravelCustomization && (

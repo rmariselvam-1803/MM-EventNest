@@ -474,6 +474,149 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
     'already_used'
   );
 
+  // Verify updated 4 core services catalog, Admin edit with features/inclusions sync, add-ons & customization quote approval
+  const initialStorefront = await invokeExpress(app, 'GET', '/api/storefront');
+  const storefrontServices = initialStorefront.json<{
+    services: { id: string; plans: { id: string; name: string; subtitle?: string; price: number; isPopular?: boolean; features: string[] }[] }[];
+  }>().services;
+
+  const weddingSvc = storefrontServices.find((s) => s.id === 'wedding')!;
+  assert.deepEqual(
+    weddingSvc.plans.map((p) => [p.name, p.subtitle, p.price, Boolean(p.isPopular)]),
+    [
+      ['Basic', 'Elegant Beginnings', 19999, false],
+      ['Premium', 'Signature Celebration', 49999, true],
+      ['Royal', 'Royal Wedding Experience', 99999, false],
+    ]
+  );
+  const concertSvc = storefrontServices.find((s) => s.id === 'concert')!;
+  assert.deepEqual(
+    concertSvc.plans.map((p) => [p.name, p.subtitle, p.price, Boolean(p.isPopular)]),
+    [
+      ['Basic', 'Acoustic & Live Music Experience', 25000, false],
+      ['Premium', 'Live Band & Musical Celebration', 65000, true],
+      ['Royal', 'Celebrity Concert & Grand Music Show', 150000, false],
+    ]
+  );
+  const partySvc = storefrontServices.find((s) => s.id === 'party')!;
+  assert.deepEqual(
+    partySvc.plans.map((p) => [p.name, p.subtitle, p.price, Boolean(p.isPopular)]),
+    [
+      ['Basic', 'Simple & Happy Moments', 15000, false],
+      ['Premium', 'Signature Party Celebration', 45000, true],
+      ['Royal', 'Grand Celebration Experience', 99999, false],
+    ]
+  );
+  const photoSvc = storefrontServices.find((s) => s.id === 'photography')!;
+  assert.deepEqual(
+    photoSvc.plans.map((p) => [p.name, p.subtitle, p.price, Boolean(p.isPopular)]),
+    [
+      ['Basic', 'Beautiful Moments', 15000, false],
+      ['Premium', 'Cinematic Memories', 35000, true],
+      ['Royal', 'Luxury Signature Stories', 75000, false],
+    ]
+  );
+
+  // Admin edits Wedding Basic price + subtitle + inclusions -> reflected in both Admin dashboard & Customer Storefront
+  const patchWeddingRes = await invokeExpress(
+    app,
+    'PATCH',
+    '/api/admin/services/wedding/plans/wed-basic',
+    {
+      headers: { Cookie: cookiePair },
+      body: {
+        name: 'Basic',
+        subtitle: 'Refined Intimate Beginnings',
+        price: 21500,
+        description: 'Updated wedding basic stage decor description.',
+        features: ['Artificial flower stage arrangements', 'Brass traditional lamps'],
+        isPopular: false,
+      },
+    }
+  );
+  assert.equal(patchWeddingRes.status, 200);
+
+  const syncedStorefront = await invokeExpress(app, 'GET', '/api/storefront');
+  const updatedWedBasic = syncedStorefront
+    .json<{ services: typeof storefrontServices }>()
+    .services.find((s) => s.id === 'wedding')!
+    .plans.find((p) => p.id === 'wed-basic')!;
+  assert.equal(updatedWedBasic.price, 21500);
+  assert.equal(updatedWedBasic.subtitle, 'Refined Intimate Beginnings');
+  assert.deepEqual(updatedWedBasic.features, [
+    'Artificial flower stage arrangements',
+    'Brass traditional lamps',
+  ]);
+
+  // Duplicate plan name rejected; valid Add Plan + Delete Plan round-trips cleanly
+  const dupAddPlan = await invokeExpress(app, 'POST', '/api/admin/services/wedding/plans', {
+    headers: { Cookie: cookiePair },
+    body: { name: 'Basic', price: 22000, description: 'Duplicate' },
+  });
+  assert.equal(dupAddPlan.status, 400);
+
+  const customPlanAdd = await invokeExpress(app, 'POST', '/api/admin/services/wedding/plans', {
+    headers: { Cookie: cookiePair },
+    body: {
+      name: 'Maharaja Suite',
+      subtitle: 'Custom Multi-Venue',
+      price: 145000,
+      description: 'Two-day royal wedding transformation.',
+      features: ['2 custom mandaps', 'Floral ceiling drapes'],
+    },
+  });
+  assert.equal(customPlanAdd.status, 201);
+  const createdPlan = customPlanAdd
+    .json<{ service: { plans: { id: string; name: string }[] } }>()
+    .service.plans.find((p) => p.name === 'Maharaja Suite')!;
+  assert.ok(createdPlan?.id);
+
+  const customPlanDel = await invokeExpress(
+    app,
+    'DELETE',
+    `/api/admin/services/wedding/plans/${createdPlan.id}`,
+    { headers: { Cookie: cookiePair } }
+  );
+  assert.equal(customPlanDel.status, 200);
+
+  // Customer Music Concert celebrity customization request -> Admin approves with quoted price
+  const scustRes = await invokeExpress(app, 'POST', '/api/services/customizations', {
+    body: {
+      serviceId: 'concert',
+      planId: 'con-royal',
+      eventDate: '2027-06-18',
+      location: 'Chennai Trade Centre',
+      expectedGuests: 3500,
+      requestedArtistOrDirector: 'Playback Singer Sid Sriram',
+      selectedAddonIds: ['con-addon-celebrity'],
+      customNotes: 'Need backstage acoustic riders',
+      customerName: 'Vikram',
+      customerEmail: 'vikram@example.com',
+      customerPhone: '8270365531',
+    },
+  });
+  assert.equal(scustRes.status, 201);
+  const createdScust = scustRes.json<{
+    request: { id: string; requiresAdminApproval: boolean; estimatedPrice: number | null };
+  }>().request;
+  assert.equal(createdScust.requiresAdminApproval, true);
+  assert.equal(createdScust.estimatedPrice, null);
+
+  const approveScust = await invokeExpress(
+    app,
+    'PATCH',
+    `/api/admin/services/customizations/${createdScust.id}`,
+    {
+      headers: { Cookie: cookiePair },
+      body: { status: 'approved', quotedPrice: 850000, adminNote: 'Includes artist contract & riders' },
+    }
+  );
+  assert.equal(approveScust.status, 200);
+  assert.equal(
+    approveScust.json<{ request: { status: string; quotedPrice: number } }>().request.quotedPrice,
+    850000
+  );
+
   // 9. Logout destroys server session and clears cookie; replaying old cookie fails
   const logoutRes = await invokeExpress(app, 'POST', '/api/admin/logout', {
     headers: { Cookie: cookiePair },
