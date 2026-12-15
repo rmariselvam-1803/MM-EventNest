@@ -646,8 +646,27 @@ var GALLERY_ITEMS = [
 ];
 
 // src/utils/bookingLogic.ts
+function extractPassCode(rawCode) {
+  const trimmed = rawCode.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const candidate = parsed.code || parsed.ticketCode || parsed.id;
+      if (typeof candidate === "string" && candidate.trim()) {
+        return candidate.trim().toUpperCase();
+      }
+    } catch {
+    }
+  }
+  const pipeMatch = trimmed.match(/(MM[TB]-[A-Z0-9-]+)/i);
+  if (pipeMatch?.[1]) {
+    return pipeMatch[1].toUpperCase();
+  }
+  return trimmed.toUpperCase();
+}
 function verifyTicketScan(rawCode, tickets) {
-  const normalized = rawCode.trim().toUpperCase();
+  const normalized = extractPassCode(rawCode);
   if (!normalized) {
     return {
       status: "not_found",
@@ -666,14 +685,60 @@ function verifyTicketScan(rawCode, tickets) {
   if (found.scanned) {
     return {
       status: "already_used",
+      kind: "ticket",
       ticket: found,
       message: `Already Used \u2014 Checked in at ${found.scannedAt ?? "earlier today"}.`
     };
   }
   return {
     status: "allowed",
+    kind: "ticket",
     ticket: found,
-    message: "Entry Allowed \u2014 Valid ticket verified for gate admission."
+    message: "Entry Allowed \u2014 Valid concert ticket verified for gate admission."
+  };
+}
+function verifyPassScan(rawCode, tickets, bookings) {
+  const normalized = extractPassCode(rawCode);
+  if (!normalized) {
+    return {
+      status: "not_found",
+      message: "Please enter or scan a ticket or booking QR code."
+    };
+  }
+  const foundTicket = tickets.find(
+    (t) => t.ticketCode.toUpperCase() === normalized || t.id.toUpperCase() === normalized
+  );
+  if (foundTicket) {
+    return verifyTicketScan(normalized, tickets);
+  }
+  const foundBooking = bookings.find((b) => b.id.toUpperCase() === normalized);
+  if (!foundBooking) {
+    return {
+      status: "not_found",
+      message: `No valid ticket or event booking pass matches "${normalized}".`
+    };
+  }
+  if (foundBooking.status === "cancelled") {
+    return {
+      status: "not_found",
+      kind: "booking",
+      booking: foundBooking,
+      message: `Booking "${foundBooking.id}" was cancelled and is not valid for check-in.`
+    };
+  }
+  if (foundBooking.checkedIn) {
+    return {
+      status: "already_used",
+      kind: "booking",
+      booking: foundBooking,
+      message: `Already Checked In \u2014 ${foundBooking.serviceTitle} pass checked in at ${foundBooking.checkedInAt ?? "earlier today"}.`
+    };
+  }
+  return {
+    status: "allowed",
+    kind: "booking",
+    booking: foundBooking,
+    message: `Entry Allowed \u2014 Valid ${foundBooking.serviceTitle} booking verified (${foundBooking.city}).`
   };
 }
 var ACCOMMODATION_RANK = {
@@ -725,6 +790,18 @@ function calculateTravelCustomizationEstimate(input) {
     pricingReason: requiresAdminApproval ? `${reasons.join(" + ")} require admin quotation approval (base estimate ${calculatedTotal.toLocaleString("en-IN")}).` : "Instant estimated package total calculated from published rates."
   };
 }
+
+// src/utils/contactInfo.ts
+var DEFAULT_OFFICE_SETTINGS = {
+  officeName: "MM EventNest Studio & Office",
+  address: "Chennai, Tamil Nadu, India",
+  latitude: 13.0827,
+  longitude: 80.2707,
+  phone: "+91 8270365531",
+  email: "rmariselvam1803@gmail.com",
+  hours: "Mon - Sun \xB7 9:00 AM - 8:30 PM",
+  updatedAt: "2026-01-01T00:00:00.000Z"
+};
 
 // server/travelSeed.ts
 var INITIAL_TRAVEL_DESTINATIONS = [
@@ -1331,6 +1408,7 @@ var EventNestStore = class {
     this.tickets = [];
     this.inquiries = [];
     this.scanLogs = [];
+    this.officeSettings = cloneData(DEFAULT_OFFICE_SETTINGS);
     if (this.dbPath) {
       this.loadFromDisk();
     }
@@ -1369,6 +1447,14 @@ var EventNestStore = class {
       if (Array.isArray(parsed.scanLogs)) {
         this.scanLogs = parsed.scanLogs;
       }
+      if (parsed.officeSettings && typeof parsed.officeSettings === "object") {
+        this.officeSettings = {
+          ...DEFAULT_OFFICE_SETTINGS,
+          ...parsed.officeSettings,
+          latitude: Number.isFinite(Number(parsed.officeSettings.latitude)) ? Number(parsed.officeSettings.latitude) : DEFAULT_OFFICE_SETTINGS.latitude,
+          longitude: Number.isFinite(Number(parsed.officeSettings.longitude)) ? Number(parsed.officeSettings.longitude) : DEFAULT_OFFICE_SETTINGS.longitude
+        };
+      }
     } catch {
       this.persistToDisk();
     }
@@ -1385,7 +1471,8 @@ var EventNestStore = class {
         bookings: this.bookings,
         tickets: this.tickets,
         inquiries: this.inquiries,
-        scanLogs: this.scanLogs
+        scanLogs: this.scanLogs,
+        officeSettings: this.officeSettings
       };
       fs.writeFileSync(this.dbPath, JSON.stringify(payload, null, 2), "utf8");
     } catch {
@@ -1417,7 +1504,8 @@ var EventNestStore = class {
       tickets: this.tickets.map((t) => ({
         ...t,
         holderEmail: ""
-      }))
+      })),
+      officeSettings: cloneData(this.officeSettings)
     };
   }
   getAdminDashboard() {
@@ -1429,8 +1517,28 @@ var EventNestStore = class {
       bookings: cloneData(this.bookings),
       tickets: cloneData(this.tickets),
       inquiries: cloneData(this.inquiries),
-      scanLogs: cloneData(this.scanLogs)
+      scanLogs: cloneData(this.scanLogs),
+      officeSettings: cloneData(this.officeSettings)
     };
+  }
+  getOfficeSettings() {
+    return cloneData(this.officeSettings);
+  }
+  updateOfficeSettings(input) {
+    const nextLat = Number(input.latitude);
+    const nextLng = Number(input.longitude);
+    this.officeSettings = {
+      officeName: typeof input.officeName === "string" && input.officeName.trim() ? input.officeName.trim() : this.officeSettings.officeName,
+      address: typeof input.address === "string" && input.address.trim() ? input.address.trim() : this.officeSettings.address,
+      latitude: Number.isFinite(nextLat) && nextLat >= -90 && nextLat <= 90 ? Number(nextLat.toFixed(6)) : this.officeSettings.latitude,
+      longitude: Number.isFinite(nextLng) && nextLng >= -180 && nextLng <= 180 ? Number(nextLng.toFixed(6)) : this.officeSettings.longitude,
+      phone: typeof input.phone === "string" && input.phone.trim() ? input.phone.trim() : this.officeSettings.phone,
+      email: typeof input.email === "string" && input.email.trim() ? input.email.trim() : this.officeSettings.email,
+      hours: typeof input.hours === "string" && input.hours.trim() ? input.hours.trim() : this.officeSettings.hours,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    this.persistToDisk();
+    return cloneData(this.officeSettings);
   }
   // --- Travel Destinations & Packages CRUD ---
   getDestinations() {
@@ -1952,7 +2060,7 @@ var EventNestStore = class {
     return cloneData(created);
   }
   verifyAndScanTicket(rawCode) {
-    const result = verifyTicketScan(rawCode, this.tickets);
+    const result = verifyPassScan(rawCode, this.tickets, this.bookings);
     const nowTime = (/* @__PURE__ */ new Date()).toLocaleTimeString("en-IN", {
       hour: "2-digit",
       minute: "2-digit"
@@ -1962,14 +2070,20 @@ var EventNestStore = class {
       this.tickets = this.tickets.map(
         (t) => t.id === targetId ? { ...t, scanned: true, scannedAt: nowTime } : t
       );
+    } else if (result.status === "allowed" && result.booking) {
+      const targetBookingId = result.booking.id;
+      this.bookings = this.bookings.map(
+        (b) => b.id === targetBookingId ? { ...b, checkedIn: true, checkedInAt: nowTime } : b
+      );
     }
     const entry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       ticketCode: rawCode.trim().toUpperCase() || "EMPTY",
+      passKind: result.kind ?? (result.booking ? "booking" : "ticket"),
       status: result.status,
-      holderName: result.ticket?.holderName,
-      concertTitle: result.ticket?.concertTitle,
-      seats: result.ticket?.seatIds.join(", "),
+      holderName: result.ticket?.holderName ?? result.booking?.customerName,
+      concertTitle: result.ticket?.concertTitle ?? (result.booking ? `${result.booking.serviceTitle} (${result.booking.planName})` : void 0),
+      seats: result.ticket?.seatIds.join(", ") ?? (result.booking ? `${result.booking.city} \u2022 ${result.booking.venue}` : void 0),
       timestamp: nowTime
     };
     this.scanLogs = [entry, ...this.scanLogs];
@@ -1977,6 +2091,7 @@ var EventNestStore = class {
     return {
       result: cloneData(result),
       tickets: cloneData(this.tickets),
+      bookings: cloneData(this.bookings),
       scanLogs: cloneData(this.scanLogs)
     };
   }
@@ -2119,6 +2234,10 @@ async function createServerApp(options = {}) {
     res.setHeader("Cache-Control", "no-store");
     res.json(store.getPublicStorefront());
   });
+  app.get("/api/office", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ officeSettings: store.getOfficeSettings() });
+  });
   app.post("/api/bookings", (req, res) => {
     const result = store.addBooking(req.body);
     if (!result.ok) {
@@ -2222,8 +2341,35 @@ async function createServerApp(options = {}) {
     res.json({ authenticated: false });
   });
   app.get("/api/admin/dashboard", auth.requireAdminAuth, (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.json(store.getAdminDashboard());
   });
+  app.get("/api/admin/office", auth.requireAdminAuth, (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.json({ officeSettings: store.getOfficeSettings() });
+  });
+  app.patch(
+    "/api/admin/office",
+    auth.requireAdminAuth,
+    verifySameOrigin,
+    (req, res) => {
+      const body = req.body ?? {};
+      if (typeof body.address !== "string" || !body.address.trim()) {
+        res.status(400).json({ error: "Office address is required." });
+        return;
+      }
+      const officeSettings = store.updateOfficeSettings({
+        officeName: typeof body.officeName === "string" ? body.officeName : void 0,
+        address: body.address,
+        latitude: body.latitude !== void 0 ? Number(body.latitude) : void 0,
+        longitude: body.longitude !== void 0 ? Number(body.longitude) : void 0,
+        phone: typeof body.phone === "string" ? body.phone : void 0,
+        email: typeof body.email === "string" ? body.email : void 0,
+        hours: typeof body.hours === "string" ? body.hours : void 0
+      });
+      res.json({ officeSettings });
+    }
+  );
   app.patch(
     "/api/admin/bookings/:id/status",
     auth.requireAdminAuth,

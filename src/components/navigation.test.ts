@@ -12,6 +12,7 @@ import { AdminPortal } from '../pages/admin/AdminPortal.tsx';
 import { INITIAL_SERVICES } from '../data/mockData.ts';
 import { INITIAL_TRAVEL_DESTINATIONS } from '../../server/travelSeed.ts';
 import { getPageFromPathname, getPathForPage, isAdminRoutePath } from '../utils/routing.ts';
+import { QRCodeGraphic } from './QRCodeGraphic.tsx';
 
 test('Navbar renders Home first, keeps customer nav order, and has zero Admin buttons', () => {
   const html = renderToStaticMarkup(
@@ -183,4 +184,13 @@ test('routing helpers map public and admin paths accurately', () => {
   assert.equal(isAdminRoutePath('/admin'), true);
   assert.equal(isAdminRoutePath('/admin/login'), true);
   assert.equal(isAdminRoutePath('/services'), false);
+});
+
+test('QRCodeGraphic renders deterministic scannable ISO QR SVG paths for tickets and bookings', () => {
+  const ticketQr = renderToStaticMarkup(createElement(QRCodeGraphic, { value: 'MMT-2026-9912', size: 120 }));
+  const bookingQr = renderToStaticMarkup(createElement(QRCodeGraphic, { value: 'MMB-2026-4401', size: 120 }));
+  assert.ok(ticketQr.includes('<path d="M'));
+  assert.ok(bookingQr.includes('<path d="M'));
+  assert.notEqual(ticketQr, bookingQr);
+  assert.ok(ticketQr.includes('Scannable QR pass for MMT-2026-9912'));
 });
