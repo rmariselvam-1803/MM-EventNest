@@ -19,14 +19,6 @@ export type AdminTab =
   | 'office'
   | 'inquiries';
 
-export interface CustomerUser {
-  id: string;
-  name: string;
-  email: string;
-  phone?: string;
-  createdAt: string;
-}
-
 export interface OfficeSettings {
   officeName: string;
   address: string;
@@ -228,7 +220,6 @@ export interface ConcertEvent {
 
 export interface Booking {
   id: string;
-  userId?: string;
   serviceId: ServiceId;
   serviceTitle: string;
   planId: string;
@@ -256,7 +247,6 @@ export interface Booking {
 
 export interface TicketOrder {
   id: string;
-  userId?: string;
   ticketCode: string;
   concertId: string;
   concertTitle: string;

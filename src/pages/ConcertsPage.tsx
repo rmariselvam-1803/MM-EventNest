@@ -11,26 +11,22 @@ interface ConcertsPageProps {
 }
 
 export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
-  const [categoryFilter, setCategoryFilter] = useState('All');
   const [cityFilter, setCityFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [mapConcert, setMapConcert] = useState<ConcertEvent | null>(null);
 
-  const categories = ['All', ...Array.from(new Set(concerts.map((c) => c.genre).filter(Boolean)))];
-  const cities = ['All', ...Array.from(new Set(concerts.map((c) => c.city).filter(Boolean)))];
+  const cities = ['All', ...Array.from(new Set(concerts.map((c) => c.city)))];
 
   const filtered = concerts.filter((c) => {
-    const matchesCategory = categoryFilter === 'All' || c.genre === categoryFilter;
     const matchesCity = cityFilter === 'All' || c.city === cityFilter;
     const q = searchQuery.trim().toLowerCase();
     const matchesQuery =
       !q ||
       c.title.toLowerCase().includes(q) ||
       c.artist.toLowerCase().includes(q) ||
-      c.genre.toLowerCase().includes(q) ||
       c.venue.toLowerCase().includes(q) ||
       c.city.toLowerCase().includes(q);
-    return matchesCategory && matchesCity && matchesQuery;
+    return matchesCity && matchesQuery;
   });
 
   return (
@@ -46,65 +42,43 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
             with instant digital QR passes.
           </p>
 
-          <div className="mt-8 space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filter concerts by category">
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    role="tab"
-                    aria-selected={categoryFilter === cat}
-                    onClick={() => setCategoryFilter(cat)}
-                    className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                      categoryFilter === cat
-                        ? 'bg-[#F5B841] text-[#1E1B4B] font-semibold'
-                        : 'bg-white/10 text-white/85 hover:bg-white/20'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              <div className="relative w-full md:w-72">
-                <Search
-                  className="w-4 h-4 text-white/60 absolute left-3.5 top-1/2 -translate-y-1/2"
-                  aria-hidden="true"
-                />
-                <label htmlFor="concert-search" className="sr-only">
-                  Search concerts or artists
-                </label>
-                <input
-                  id="concert-search"
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search artist, genre, or venue..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/12 border border-white/20 text-sm text-white placeholder:text-white/60 focus:outline-none focus:ring-2 focus:ring-[#F5B841]"
-                />
-              </div>
+          <div className="mt-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter concerts by city">
+              {cities.map((city) => (
+                <button
+                  key={city}
+                  type="button"
+                  role="tab"
+                  aria-selected={cityFilter === city}
+                  onClick={() => setCityFilter(city)}
+                  className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                    cityFilter === city
+                      ? 'bg-[#F5B841] text-[#1E1B4B] font-semibold'
+                      : 'bg-white/10 text-white/85 hover:bg-white/20'
+                  }`}
+                >
+                  {city}
+                </button>
+              ))}
             </div>
 
-            {cities.length > 2 && (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-white/65 font-medium mr-1">City:</span>
-                {cities.map((city) => (
-                  <button
-                    key={city}
-                    type="button"
-                    onClick={() => setCityFilter(city)}
-                    className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
-                      cityFilter === city
-                        ? 'bg-white text-[#1E1B4B] font-semibold'
-                        : 'bg-white/10 text-white/80 hover:bg-white/20'
-                    }`}
-                  >
-                    {city}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="relative w-full md:w-72">
+              <Search
+                className="w-4 h-4 text-white/60 absolute left-3.5 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <label htmlFor="concert-search" className="sr-only">
+                Search concerts or artists
+              </label>
+              <input
+                id="concert-search"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search artist or venue..."
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/12 border border-white/20 text-sm text-white placeholder:text-white/60 focus:outline-none focus:ring-2 focus:ring-[#F5B841]"
+              />
+            </div>
           </div>
         </div>
       </section>
@@ -128,7 +102,6 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
             <button
               type="button"
               onClick={() => {
-                setCategoryFilter('All');
                 setCityFilter('All');
                 setSearchQuery('');
               }}
@@ -212,7 +185,7 @@ export function ConcertsPage({ concerts, onSelectConcert }: ConcertsPageProps) {
                       className="w-full btn-gold py-3.5 px-6 rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2"
                     >
                       <Ticket className="w-4 h-4" aria-hidden="true" />
-                      Book Tickets (From {formatINR(concert.tierPrices.regular)})
+                      Select Seats (From {formatINR(concert.tierPrices.regular)})
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>

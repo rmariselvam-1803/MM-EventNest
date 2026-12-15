@@ -10,7 +10,6 @@ import type {
   BookingStatus,
   ConcertEvent,
   ContactInquiry,
-  CustomerUser,
   OfficeSettings,
   ScanLogEntry,
   SeatZone,
@@ -33,13 +32,8 @@ import {
   type ScanVerificationResult,
 } from '../src/utils/bookingLogic.ts';
 import { DEFAULT_OFFICE_SETTINGS } from '../src/utils/contactInfo.ts';
-import { hashPassword, verifyPassword } from './auth.ts';
 import { INITIAL_TRAVEL_DESTINATIONS } from './travelSeed.ts';
 import type { StoreSnapshot, SupabaseBackendBridge } from './supabaseDb.ts';
-
-export interface StoredCustomerUser extends CustomerUser {
-  passwordHash: string;
-}
 
 function cloneData<T>(value: T): T {
   return structuredClone(value);
@@ -159,7 +153,6 @@ interface PersistedDatabase {
   tickets: TicketOrder[];
   inquiries: ContactInquiry[];
   scanLogs: ScanLogEntry[];
-  customerUsers?: StoredCustomerUser[];
   officeSettings?: OfficeSettings;
 }
 
@@ -207,12 +200,10 @@ export class EventNestStore {
   private tickets: TicketOrder[];
   private inquiries: ContactInquiry[];
   private scanLogs: ScanLogEntry[];
-  private customerUsers: StoredCustomerUser[];
   private officeSettings: OfficeSettings;
   private catalogVersion: number;
   private readonly dbPath: string | null;
   private readonly supabase: SupabaseBackendBridge | null;
-  private readonly listeners = new Set<() => void>();
   private supabaseConnected = false;
   private supabaseError: string | null = null;
 
@@ -230,7 +221,6 @@ export class EventNestStore {
     this.tickets = [];
     this.inquiries = [];
     this.scanLogs = [];
-    this.customerUsers = [];
     this.officeSettings = cloneData(DEFAULT_OFFICE_SETTINGS);
 
     if (this.dbPath) {
@@ -272,9 +262,6 @@ export class EventNestStore {
       }
       if (Array.isArray(parsed.scanLogs)) {
         this.scanLogs = parsed.scanLogs;
-      }
-      if (Array.isArray(parsed.customerUsers)) {
-        this.customerUsers = parsed.customerUsers;
       }
       if (parsed.officeSettings && typeof parsed.officeSettings === 'object') {
         this.officeSettings = {
@@ -391,7 +378,6 @@ export class EventNestStore {
       const payload: PersistedDatabase = {
         catalogVersion: this.catalogVersion,
         ...this.buildSnapshot(),
-        customerUsers: cloneData(this.customerUsers),
       };
       fs.writeFileSync(this.dbPath, JSON.stringify(payload, null, 2), 'utf8');
     } catch {
@@ -399,26 +385,8 @@ export class EventNestStore {
     }
   }
 
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-
-  private notifySubscribers(): void {
-    for (const listener of this.listeners) {
-      try {
-        listener();
-      } catch {
-        // Ignore SSE subscriber teardown errors
-      }
-    }
-  }
-
   private persistToDisk(): void {
     this.writeDiskOnly();
-    this.notifySubscribers();
     if (this.supabase?.canWrite) {
       void this.supabase
         .persistSnapshot(this.buildSnapshot())
@@ -455,110 +423,23 @@ export class EventNestStore {
     bookings: Booking[];
     tickets: TicketOrder[];
     officeSettings: OfficeSettings;
-    stats: { activeBookingsCount: number; bookedSeatsCount: number };
   } {
     return {
       services: cloneData(this.services),
       destinations: cloneData(this.destinations),
       concerts: cloneData(this.concerts),
-      bookings: [],
-      tickets: [],
+      bookings: this.bookings.map((b) => ({
+        ...b,
+        customerEmail: '',
+        customerPhone: '',
+        notes: undefined,
+      })),
+      tickets: this.tickets.map((t) => ({
+        ...t,
+        holderEmail: '',
+      })),
       officeSettings: cloneData(this.officeSettings),
-      stats: {
-        activeBookingsCount: this.bookings.filter((b) => b.status !== 'cancelled').length,
-        bookedSeatsCount: this.tickets.reduce((sum, t) => sum + t.seatIds.length, 0),
-      },
     };
-  }
-
-  // --- Customer Authentication & Scoped User History ---
-  registerCustomer(input: {
-    name: string;
-    email: string;
-    password: string;
-    phone?: string;
-  }):
-    | { ok: true; user: CustomerUser }
-    | { ok: false; error: string; statusCode: number } {
-    const cleanName = (input.name || '').trim();
-    const cleanEmail = (input.email || '').trim().toLowerCase();
-    const password = input.password || '';
-    if (cleanName.length < 2) {
-      return { ok: false, error: 'Please enter your full name.', statusCode: 400 };
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      return { ok: false, error: 'Please enter a valid email address.', statusCode: 400 };
-    }
-    if (password.trim().length < 6) {
-      return { ok: false, error: 'Password must be at least 6 characters.', statusCode: 400 };
-    }
-    if (this.customerUsers.some((u) => u.email.toLowerCase() === cleanEmail)) {
-      return {
-        ok: false,
-        error: 'An account with this email already exists. Please sign in instead.',
-        statusCode: 409,
-      };
-    }
-
-    const user: StoredCustomerUser = {
-      id: `USR-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
-      name: cleanName,
-      email: cleanEmail,
-      phone: (input.phone || '').trim() || undefined,
-      passwordHash: hashPassword(password),
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    this.customerUsers = [user, ...this.customerUsers];
-    this.persistToDisk();
-
-    const { passwordHash: _omit, ...safeUser } = user;
-    void _omit;
-    return { ok: true, user: cloneData(safeUser) };
-  }
-
-  authenticateCustomer(input: {
-    email: string;
-    password: string;
-  }): { ok: true; user: CustomerUser } | { ok: false; error: string } {
-    const cleanEmail = (input.email || '').trim().toLowerCase();
-    const password = input.password || '';
-    const found = this.customerUsers.find((u) => u.email.toLowerCase() === cleanEmail);
-    if (!found || !verifyPassword(password, found.passwordHash)) {
-      return { ok: false, error: 'Invalid email address or password.' };
-    }
-    const { passwordHash: _omit, ...safeUser } = found;
-    void _omit;
-    return { ok: true, user: cloneData(safeUser) };
-  }
-
-  getCustomerById(userId: string): CustomerUser | null {
-    const found = this.customerUsers.find((u) => u.id === userId);
-    if (!found) return null;
-    const { passwordHash: _omit, ...safeUser } = found;
-    void _omit;
-    return cloneData(safeUser);
-  }
-
-  getTicketsForUser(userId: string, email: string): TicketOrder[] {
-    const normEmail = email.trim().toLowerCase();
-    return cloneData(
-      this.tickets.filter(
-        (t) =>
-          (t.userId && t.userId === userId) ||
-          (normEmail.length > 0 && t.holderEmail.trim().toLowerCase() === normEmail)
-      )
-    );
-  }
-
-  getBookingsForUser(userId: string, email: string): Booking[] {
-    const normEmail = email.trim().toLowerCase();
-    return cloneData(
-      this.bookings.filter(
-        (b) =>
-          (b.userId && b.userId === userId) ||
-          (normEmail.length > 0 && b.customerEmail.trim().toLowerCase() === normEmail)
-      )
-    );
   }
 
   getAdminDashboard(): {
@@ -943,10 +824,7 @@ export class EventNestStore {
   }
 
   // --- Bookings (supports both non-travel services & travel destination packages) ---
-  addBooking(
-    input: Booking,
-    authUser?: { id: string; email: string }
-  ): { ok: true; booking: Booking } | { ok: false; error: string } {
+  addBooking(input: Booking): { ok: true; booking: Booking } | { ok: false; error: string } {
     if (!input || !input.serviceId || !input.planId || !input.customerName?.trim()) {
       return { ok: false, error: 'Invalid booking payload.' };
     }
@@ -1006,7 +884,6 @@ export class EventNestStore {
 
     const booking: Booking = {
       id: input.id || `MMB-${new Date().getFullYear()}-${Math.floor(4200 + Math.random() * 5700)}`,
-      userId: authUser?.id || input.userId,
       serviceId: service.id,
       serviceTitle: service.title,
       planId: input.planId,
@@ -1038,20 +915,11 @@ export class EventNestStore {
   }
 
   cancelCustomerBooking(
-    bookingId: string,
-    authUser?: { id: string; email: string }
+    bookingId: string
   ): { ok: true; booking: Booking } | { ok: false; error: string; statusCode: number } {
     const target = this.bookings.find((b) => b.id === bookingId);
     if (!target) {
       return { ok: false, error: 'Booking not found.', statusCode: 404 };
-    }
-    if (authUser) {
-      const ownsById = Boolean(target.userId && target.userId === authUser.id);
-      const ownsByEmail =
-        target.customerEmail.trim().toLowerCase() === authUser.email.trim().toLowerCase();
-      if (!ownsById && !ownsByEmail) {
-        return { ok: false, error: 'You do not have permission to cancel this booking.', statusCode: 403 };
-      }
     }
     if (target.status !== 'pending') {
       return {
@@ -1084,8 +952,7 @@ export class EventNestStore {
   }
 
   addTicketOrder(
-    input: TicketOrder,
-    authUser?: { id: string; email: string }
+    input: TicketOrder
   ):
     | { ok: true; order: TicketOrder; concert: ConcertEvent }
     | { ok: false; error: string; statusCode: number } {
@@ -1125,7 +992,6 @@ export class EventNestStore {
 
     const order: TicketOrder = {
       id: input.id || `TKT-${Date.now().toString().slice(-4)}`,
-      userId: authUser?.id || input.userId,
       ticketCode:
         input.ticketCode ||
         `MMT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
@@ -1140,7 +1006,7 @@ export class EventNestStore {
       seatIds: requested,
       zones: Array.from(zones),
       holderName: input.holderName.trim(),
-      holderEmail: (authUser?.email || input.holderEmail).trim(),
+      holderEmail: input.holderEmail.trim(),
       paymentMethod: input.paymentMethod === 'card' ? 'card' : 'upi',
       totalPaid,
       purchasedAt: input.purchasedAt || new Date().toISOString().slice(0, 10),
