@@ -414,6 +414,66 @@ test('Express backend enforces /admin redirect, session cookies, API auth, and l
     62000
   );
 
+  // Persistent office address saved in admin immediately reflects in public storefront
+  const officePatchRes = await invokeExpress(app, 'PATCH', '/api/admin/office', {
+    headers: { Cookie: cookiePair },
+    body: {
+      officeName: 'MM EventNest Trichy Studio',
+      address: '15 Salai Road, Thillai Nagar, Tiruchirappalli, Tamil Nadu 620018',
+      latitude: 10.82451,
+      longitude: 78.68523,
+      phone: '+91 8270365531',
+      email: 'rmariselvam1803@gmail.com',
+    },
+  });
+  assert.equal(officePatchRes.status, 200);
+  const storefrontAfterOffice = await invokeExpress(app, 'GET', '/api/storefront');
+  assert.equal(
+    storefrontAfterOffice.json<{ officeSettings: { address: string } }>().officeSettings.address,
+    '15 Salai Road, Thillai Nagar, Tiruchirappalli, Tamil Nadu 620018'
+  );
+
+  // Unified QR scanner verifies event booking passes (wedding, party, travel) & prevents duplicates
+  const passBookingRes = await invokeExpress(app, 'POST', '/api/bookings', {
+    body: {
+      id: 'MMB-2026-9901',
+      serviceId: 'wedding',
+      serviceTitle: 'Wedding Event Decoration',
+      planId: 'wed-premium',
+      planName: 'Royal Floral Mandap',
+      eventDate: '2027-05-12',
+      city: 'Trichy',
+      venue: 'Sangam Lawn',
+      guestCount: 250,
+      customerName: 'Kavya',
+      customerEmail: 'kavya@example.com',
+      customerPhone: '8270365531',
+      totalAmount: 150000,
+      advanceAmount: 45000,
+      status: 'confirmed',
+      createdAt: '2026-12-15',
+    },
+  });
+  assert.equal(passBookingRes.status, 201);
+
+  const firstVerifyRes = await invokeExpress(app, 'POST', '/api/admin/tickets/verify', {
+    headers: { Cookie: cookiePair },
+    body: { code: 'MMB-2026-9901' },
+  });
+  assert.equal(firstVerifyRes.status, 200);
+  assert.equal(firstVerifyRes.json<{ result: { status: string; kind: string } }>().result.status, 'allowed');
+  assert.equal(firstVerifyRes.json<{ result: { status: string; kind: string } }>().result.kind, 'booking');
+
+  const secondVerifyRes = await invokeExpress(app, 'POST', '/api/admin/tickets/verify', {
+    headers: { Cookie: cookiePair },
+    body: { code: 'MMB-2026-9901' },
+  });
+  assert.equal(secondVerifyRes.status, 200);
+  assert.equal(
+    secondVerifyRes.json<{ result: { status: string } }>().result.status,
+    'already_used'
+  );
+
   // 9. Logout destroys server session and clears cookie; replaying old cookie fails
   const logoutRes = await invokeExpress(app, 'POST', '/api/admin/logout', {
     headers: { Cookie: cookiePair },

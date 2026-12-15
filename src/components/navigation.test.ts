@@ -59,19 +59,30 @@ test('Footer has zero visible Admin links', () => {
   assert.ok(html.includes('rmariselvam1803@gmail.com'));
 });
 
-test('ContactPage and FloatingWhatsApp render updated contact details and office map', () => {
+test('ContactPage and FloatingWhatsApp render permanent admin office details without public visitor live-location override', () => {
+  const customOffice = {
+    officeName: 'MM EventNest Madurai HQ',
+    address: '42 KK Nagar Main Road, Madurai, Tamil Nadu 625020',
+    latitude: 9.93909,
+    longitude: 78.12172,
+    phone: '+91 8270365531',
+    email: 'rmariselvam1803@gmail.com',
+    hours: 'Mon - Sun · 9:00 AM - 8:30 PM',
+    updatedAt: '2026-12-15T00:00:00.000Z',
+  };
   const contactHtml = renderToStaticMarkup(
     createElement(ContactPage, {
       onSendInquiry: () => {},
-      onDetectLiveLocation: () => {},
+      officeSettings: customOffice,
     })
   );
   assert.ok(contactHtml.includes('8270365531'));
   assert.ok(contactHtml.includes('rmariselvam1803@gmail.com'));
+  assert.ok(contactHtml.includes('42 KK Nagar Main Road, Madurai, Tamil Nadu 625020'));
   assert.ok(contactHtml.includes('Where Our Office Is Located'));
   assert.ok(contactHtml.includes('MM EventNest Office Location Map'));
   assert.ok(contactHtml.includes('maps.google.com/maps'));
-  assert.ok(contactHtml.includes('Use My Live Location'));
+  assert.equal(contactHtml.includes('Use My Live Location'), false);
   const iframeCount = (contactHtml.match(/<iframe\b/g) || []).length;
   assert.equal(iframeCount, 1, 'ContactPage should render exactly one office location map');
 
@@ -125,6 +136,7 @@ test('AdminPortal renders admin tabs, empty real-data states, and secure Logout 
   assert.ok(html.includes('Travel Destinations'));
   assert.ok(html.includes('Concerts &amp; Tickets'));
   assert.ok(html.includes('QR Gate Scanner'));
+  assert.ok(html.includes('Office &amp; Location'));
   assert.ok(html.includes('Contact Inquiries'));
   assert.ok(html.includes('No Revenue Recorded Yet'));
   assert.ok(html.includes('Logout'));

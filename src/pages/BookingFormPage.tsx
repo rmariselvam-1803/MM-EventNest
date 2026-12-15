@@ -68,6 +68,7 @@ export function BookingFormPage({
   const [step, setStep] = useState(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
+  const [showSuccessMap, setShowSuccessMap] = useState(false);
 
   const [draft, setDraft] = useState<BookingDraft>({
     serviceId: defaultService.id,
@@ -218,9 +219,6 @@ export function BookingFormPage({
     onCompleteBooking(newBooking);
     setConfirmedBooking(newBooking);
   };
-
-  const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
-  const [showSuccessMap, setShowSuccessMap] = useState(false);
 
   // Success Screen
   if (confirmedBooking) {
