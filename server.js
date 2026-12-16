@@ -1018,6 +1018,11 @@ var GALLERY_ITEMS = [
   }
 ];
 
+// src/utils/phone.ts
+function isStrictTenDigitPhone(value) {
+  return /^\d{10}$/.test(value.trim());
+}
+
 // src/utils/bookingLogic.ts
 function extractPassCode(rawCode) {
   const trimmed = rawCode.trim();
@@ -2191,6 +2196,9 @@ var EventNestStore = class {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return { ok: false, error: "Please enter a valid email address.", statusCode: 400 };
     }
+    if (cleanPhone && !isStrictTenDigitPhone(cleanPhone)) {
+      return { ok: false, error: "Phone number must be strictly 10 digits.", statusCode: 400 };
+    }
     if (password.length < 6) {
       return { ok: false, error: "Password must be at least 6 characters.", statusCode: 400 };
     }
@@ -2550,6 +2558,13 @@ var EventNestStore = class {
         statusCode: 400
       };
     }
+    if (!isStrictTenDigitPhone(input.customerPhone)) {
+      return {
+        ok: false,
+        error: "Mobile number must be strictly 10 digits.",
+        statusCode: 400
+      };
+    }
     const dest = this.destinations.find((d) => d.id === input.destinationId);
     if (!dest) {
       return { ok: false, error: "Selected travel destination not found.", statusCode: 404 };
@@ -2612,6 +2627,9 @@ var EventNestStore = class {
   addBooking(input) {
     if (!input || !input.serviceId || !input.planId || !input.customerName?.trim()) {
       return { ok: false, error: "Invalid booking payload." };
+    }
+    if (!isStrictTenDigitPhone(input.customerPhone || "")) {
+      return { ok: false, error: "Mobile number must be strictly 10 digits (10 digits only)." };
     }
     const service = this.services.find((s) => s.id === input.serviceId);
     if (!service) {
@@ -2981,6 +2999,13 @@ var EventNestStore = class {
         statusCode: 400
       };
     }
+    if (input.customerPhone?.trim() && !isStrictTenDigitPhone(input.customerPhone)) {
+      return {
+        ok: false,
+        error: "Phone number must be strictly 10 digits (10 digits only).",
+        statusCode: 400
+      };
+    }
     const service = this.services.find((s) => s.id === input.serviceId);
     if (!service) {
       return { ok: false, error: "Selected service does not exist.", statusCode: 404 };
@@ -3184,6 +3209,9 @@ var EventNestStore = class {
     if (!input?.name?.trim() || !input?.email?.trim() || !input?.message?.trim()) {
       return { ok: false, error: "Name, email, and message are required." };
     }
+    if (input.phone?.trim() && !isStrictTenDigitPhone(input.phone)) {
+      return { ok: false, error: "Phone number must be strictly 10 digits (10 digits only)." };
+    }
     const inquiry = {
       id: `INQ-${Date.now().toString().slice(-5)}`,
       name: input.name.trim(),
@@ -3218,6 +3246,534 @@ var EventNestStore = class {
 function newPkgOrPlanIsPopular(plan) {
   return Boolean(plan.isPopular);
 }
+
+// server/mailer.ts
+import nodemailer from "nodemailer";
+
+// src/utils/emailTemplates.ts
+function escapeHtml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function formatInrPlain(amount) {
+  return `\u20B9${Math.round(Number(amount) || 0).toLocaleString("en-IN")}`;
+}
+function wrapEmailShell(title, preheader, bodyHtml) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(title)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#FAF8F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1E293B;">
+  <span style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}</span>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#FAF8F5;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#FFFFFF;border-radius:24px;overflow:hidden;border:1px solid #E9E4F5;box-shadow:0 12px 32px rgba(30,27,75,0.08);">
+          <tr>
+            <td style="background:linear-gradient(135deg,#1E1B4B 0%,#4C1D95 100%);padding:28px 32px;">
+              <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F5B841;font-weight:700;">
+                MM EventNest \xB7 Celebrate Every Moment
+              </div>
+              <h1 style="margin:10px 0 0 0;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:1.3;color:#FFFFFF;font-weight:700;">
+                ${escapeHtml(title)}
+              </h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:30px 32px;">
+              ${bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color:#1E1B4B;padding:20px 32px;text-align:center;">
+              <p style="margin:0;font-size:12px;color:#F5B841;font-weight:600;">
+                MM EventNest Hospitality &amp; Live Events
+              </p>
+              <p style="margin:6px 0 0 0;font-size:11px;color:rgba(255,255,255,0.72);">
+                Automated confirmation email \xB7 Please do not reply directly if using an automated sender.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+function buildTicketConfirmationEmail(input) {
+  const safeName = escapeHtml(input.holderName || "Guest");
+  const safeEmail = escapeHtml(input.recipientEmail);
+  const safeCode = escapeHtml(input.ticketCode);
+  const safeBookingId = escapeHtml(input.bookingId);
+  const safeTitle = escapeHtml(input.concertTitle);
+  const safeArtist = escapeHtml(input.artist);
+  const safeDate = escapeHtml(input.concertDate);
+  const safeTime = escapeHtml(input.concertTime);
+  const safeVenue = escapeHtml(`${input.venue}, ${input.city}`);
+  const safeSeats = escapeHtml(input.seatIds.join(", "));
+  const safeZones = escapeHtml(input.zones.map((z) => z.toUpperCase()).join(", ") || "STANDARD");
+  const safeTotal = escapeHtml(formatInrPlain(input.totalPaid));
+  const safeMethod = escapeHtml(input.paymentMethod.toUpperCase());
+  const subject = `Ticket Booking Confirmed \xB7 ${input.concertTitle} (${input.ticketCode})`;
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#1E293B;">
+      Dear <strong>${safeName}</strong>,
+    </p>
+    <p style="margin:0 0 22px 0;font-size:14px;line-height:1.65;color:#475569;">
+      Your concert ticket booking with <strong>MM EventNest</strong> is confirmed. Keep this email and your ticket code ready for express QR gate check-in at the venue.
+    </p>
+
+    <div style="background-color:#FAF8F5;border:2px dashed #4C1D95;border-radius:16px;padding:18px 20px;margin-bottom:22px;text-align:center;">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:1.5px;color:#64748B;font-weight:700;">
+        Digital Gate Pass Code
+      </div>
+      <div style="margin-top:6px;font-family:'Courier New',monospace;font-size:24px;font-weight:800;letter-spacing:2px;color:#1E1B4B;">
+        ${safeCode}
+      </div>
+      <div style="margin-top:4px;font-size:12px;color:#4C1D95;font-weight:600;">
+        Booking Reference: ${safeBookingId}
+      </div>
+    </div>
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:22px;">
+      <tr>
+        <td style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Concert</td>
+        <td align="right" style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:700;color:#1E1B4B;">${safeTitle}</td>
+      </tr>
+      <tr>
+        <td style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Artist</td>
+        <td align="right" style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#4C1D95;">${safeArtist}</td>
+      </tr>
+      <tr>
+        <td style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Date &amp; Time</td>
+        <td align="right" style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safeDate} \xB7 ${safeTime}</td>
+      </tr>
+      <tr>
+        <td style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Venue</td>
+        <td align="right" style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safeVenue}</td>
+      </tr>
+      <tr>
+        <td style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Reserved Seats</td>
+        <td align="right" style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:700;color:#4C1D95;">${safeSeats} (${safeZones})</td>
+      </tr>
+      <tr>
+        <td style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Attendee Email</td>
+        <td align="right" style="padding:10px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#1E1B4B;">${safeEmail}</td>
+      </tr>
+      <tr>
+        <td style="padding:12px 0 4px 0;font-size:14px;font-weight:700;color:#1E1B4B;">Total Paid (${safeMethod})</td>
+        <td align="right" style="padding:12px 0 4px 0;font-size:18px;font-weight:800;color:#16A34A;">${safeTotal}</td>
+      </tr>
+    </table>
+
+    <p style="margin:0;font-size:13px;line-height:1.6;color:#64748B;">
+      You can also inspect and download your QR pass anytime from <strong>Concerts &rarr; My Tickets</strong> on MM EventNest.
+    </p>`;
+  const html = wrapEmailShell(
+    "Concert Ticket Booking Confirmed",
+    `Your seats (${input.seatIds.join(", ")}) for ${input.concertTitle} are confirmed. Pass ${input.ticketCode}.`,
+    bodyHtml
+  );
+  const text = [
+    `MM EventNest - Concert Ticket Booking Confirmed`,
+    ``,
+    `Dear ${input.holderName || "Guest"},`,
+    `Your concert tickets are confirmed.`,
+    ``,
+    `Ticket Code: ${input.ticketCode}`,
+    `Booking ID: ${input.bookingId}`,
+    `Concert: ${input.concertTitle} (${input.artist})`,
+    `Date & Time: ${input.concertDate} at ${input.concertTime}`,
+    `Venue: ${input.venue}, ${input.city}`,
+    `Seats: ${input.seatIds.join(", ")} (${input.zones.join(", ").toUpperCase()})`,
+    `Total Paid: ${formatInrPlain(input.totalPaid)} via ${input.paymentMethod.toUpperCase()}`,
+    `Attendee Email: ${input.recipientEmail}`,
+    ``,
+    `Present Ticket Code ${input.ticketCode} at the venue gate.`
+  ].join("\n");
+  return { subject, html, text };
+}
+function buildEventBookingConfirmationEmail(input) {
+  const safeName = escapeHtml(input.customerName || "Guest");
+  const safeBookingId = escapeHtml(input.bookingId);
+  const safeService = escapeHtml(input.serviceTitle);
+  const safePlan = escapeHtml(input.planName);
+  const safeDate = escapeHtml(input.eventDate);
+  const safeLocation = escapeHtml(`${input.venue}, ${input.city}`);
+  const subject = `Event Booking Received \xB7 ${input.serviceTitle} (${input.bookingId})`;
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#1E293B;">
+      Dear <strong>${safeName}</strong>,
+    </p>
+    <p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:#475569;">
+      Thank you for reserving with <strong>MM EventNest</strong>. Your booking request details have been recorded and can also be scanned using reference <strong>${safeBookingId}</strong>.
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:20px;">
+      <tr>
+        <td style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Booking ID</td>
+        <td align="right" style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:700;color:#4C1D95;">${safeBookingId}</td>
+      </tr>
+      <tr>
+        <td style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Service &amp; Package</td>
+        <td align="right" style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:700;color:#1E1B4B;">${safeService} (${safePlan})</td>
+      </tr>
+      <tr>
+        <td style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Event Date</td>
+        <td align="right" style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safeDate}</td>
+      </tr>
+      <tr>
+        <td style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Venue &amp; City</td>
+        <td align="right" style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safeLocation}</td>
+      </tr>
+      <tr>
+        <td style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Guests / Travellers</td>
+        <td align="right" style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${input.guestCount}</td>
+      </tr>
+      <tr>
+        <td style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Total Value</td>
+        <td align="right" style="padding:9px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:700;color:#1E1B4B;">${escapeHtml(formatInrPlain(input.totalAmount))}</td>
+      </tr>
+      <tr>
+        <td style="padding:11px 0 4px 0;font-size:14px;font-weight:700;color:#1E1B4B;">30% Advance Amount</td>
+        <td align="right" style="padding:11px 0 4px 0;font-size:16px;font-weight:800;color:#16A34A;">${escapeHtml(formatInrPlain(input.advanceAmount))}</td>
+      </tr>
+    </table>`;
+  const html = wrapEmailShell(
+    "Event Booking Confirmation",
+    `Reservation ${input.bookingId} received for ${input.serviceTitle}.`,
+    bodyHtml
+  );
+  const text = [
+    `MM EventNest - Event Booking Confirmation`,
+    ``,
+    `Dear ${input.customerName || "Guest"},`,
+    `Booking ID: ${input.bookingId}`,
+    `Service: ${input.serviceTitle} (${input.planName})`,
+    `Date: ${input.eventDate}`,
+    `Location: ${input.venue}, ${input.city}`,
+    `Guests: ${input.guestCount}`,
+    `Total Package: ${formatInrPlain(input.totalAmount)}`,
+    `30% Advance: ${formatInrPlain(input.advanceAmount)}`
+  ].join("\n");
+  return { subject, html, text };
+}
+function buildLoginSuccessEmail(input) {
+  const safeName = escapeHtml(input.userName || "Guest");
+  const safeEmail = escapeHtml(input.recipientEmail);
+  const formattedTime = (() => {
+    try {
+      return new Date(input.loginTimestampIso).toLocaleString("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Asia/Kolkata"
+      });
+    } catch {
+      return input.loginTimestampIso;
+    }
+  })();
+  const channelLabel = escapeHtml(input.loginChannel || "Account Sign-In");
+  const subject = "MM EventNest \xB7 Login Successful Notification";
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#1E293B;">
+      Hello <strong>${safeName}</strong>,
+    </p>
+    <p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:#475569;">
+      Your MM EventNest account was just signed in successfully.
+    </p>
+    <div style="background-color:#FAF8F5;border-radius:16px;border:1px solid #EDE9FE;padding:18px 20px;margin-bottom:20px;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+        <tr>
+          <td style="padding:6px 0;font-size:13px;color:#64748B;">Account Email</td>
+          <td align="right" style="padding:6px 0;font-size:13px;font-weight:700;color:#1E1B4B;">${safeEmail}</td>
+        </tr>
+        <tr>
+          <td style="padding:6px 0;font-size:13px;color:#64748B;">Activity</td>
+          <td align="right" style="padding:6px 0;font-size:13px;font-weight:600;color:#1E1B4B;">${channelLabel}</td>
+        </tr>
+        <tr>
+          <td style="padding:6px 0;font-size:13px;color:#64748B;">Sign-In Time (IST)</td>
+          <td align="right" style="padding:6px 0;font-size:13px;font-weight:600;color:#4C1D95;">${escapeHtml(formattedTime)}</td>
+        </tr>
+        <tr>
+          <td style="padding:6px 0;font-size:13px;color:#64748B;">Status</td>
+          <td align="right" style="padding:6px 0;font-size:13px;font-weight:700;color:#16A34A;">Verified Session</td>
+        </tr>
+      </table>
+    </div>
+    <p style="margin:0;font-size:13px;line-height:1.6;color:#64748B;">
+      If this was you, no further action is needed. If you did not authorize this sign-in, please contact our concierge team immediately.
+    </p>`;
+  const html = wrapEmailShell(
+    "Login Successful",
+    `New sign-in detected for your MM EventNest account (${input.recipientEmail}).`,
+    bodyHtml
+  );
+  const text = [
+    `MM EventNest - Login Successful`,
+    ``,
+    `Hello ${input.userName || "Guest"},`,
+    `Your MM EventNest account (${input.recipientEmail}) was just signed in successfully (${input.loginChannel || "Account Sign-In"}).`,
+    `Sign-In Time (IST): ${formattedTime}`,
+    ``,
+    `If this wasn't you, please contact EventNest support immediately.`
+  ].join("\n");
+  return { subject, html, text };
+}
+function buildCustomizationConfirmationEmail(input) {
+  const safeName = escapeHtml(input.customerName || "Guest");
+  const safeReqId = escapeHtml(input.requestId);
+  const safeCategory = escapeHtml(input.categoryLabel);
+  const safePkg = escapeHtml(input.packageTitle);
+  const safeDate = escapeHtml(input.eventDate);
+  const safeLoc = escapeHtml(input.location);
+  const safeNotes = input.notes ? escapeHtml(input.notes) : "";
+  const subject = `Custom Booking Request Confirmed \xB7 ${input.categoryLabel} (${input.requestId})`;
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#1E293B;">
+      Dear <strong>${safeName}</strong>,
+    </p>
+    <p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:#475569;">
+      Your customized booking request has been registered with MM EventNest. Our concierge team will follow up promptly with your tailored schedule and quotation.
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#FAF8F5;border-radius:16px;border:1px solid #EDE9FE;padding:18px 20px;">
+      <tr>
+        <td style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Request Reference</td>
+        <td align="right" style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:700;color:#4C1D95;">${safeReqId}</td>
+      </tr>
+      <tr>
+        <td style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Category</td>
+        <td align="right" style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safeCategory}</td>
+      </tr>
+      <tr>
+        <td style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Selection</td>
+        <td align="right" style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safePkg}</td>
+      </tr>
+      <tr>
+        <td style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Preferred Date</td>
+        <td align="right" style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safeDate}</td>
+      </tr>
+      <tr>
+        <td style="padding:7px 0;font-size:13px;color:#64748B;">Destination / Venue</td>
+        <td align="right" style="padding:7px 0;font-size:13px;font-weight:600;color:#1E1B4B;">${safeLoc}</td>
+      </tr>
+      ${safeNotes ? `<tr><td colspan="2" style="padding-top:10px;font-size:12px;color:#475569;"><strong>Notes:</strong> ${safeNotes}</td></tr>` : ""}
+    </table>`;
+  const html = wrapEmailShell(
+    "Custom Booking Request Received",
+    `Request ${input.requestId} for ${input.categoryLabel} recorded.`,
+    bodyHtml
+  );
+  const text = [
+    `MM EventNest - Custom Booking Request Received`,
+    ``,
+    `Dear ${input.customerName || "Guest"},`,
+    `Reference: ${input.requestId}`,
+    `Service / Destination: ${input.categoryLabel} (${input.packageTitle})`,
+    `Date: ${input.eventDate}`,
+    `Location: ${input.location}`,
+    input.notes ? `Notes: ${input.notes}` : ""
+  ].filter(Boolean).join("\n");
+  return { subject, html, text };
+}
+
+// server/mailer.ts
+var EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function isValidRecipientEmail(email) {
+  return EMAIL_REGEX.test(email.trim());
+}
+function createEnvEmailTransport(env = process.env) {
+  const resendKey = (env.RESEND_API_KEY || "").trim();
+  const explicitFrom = (env.EMAIL_FROM || "").trim();
+  if (resendKey) {
+    const fromHeader = explicitFrom || "MM EventNest <onboarding@resend.dev>";
+    return {
+      provider: "resend",
+      async send({ to, subject, html, text }) {
+        const res = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ from: fromHeader, to: [to], subject, html, text })
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(payload.message || `Resend HTTP ${res.status}`);
+        }
+        return { messageId: payload.id };
+      }
+    };
+  }
+  const gmailUser = (env.GMAIL_USER || "").trim();
+  const gmailPass = (env.GMAIL_APP_PASSWORD || "").trim();
+  const smtpHost = (env.SMTP_HOST || "").trim() || (gmailUser && gmailPass ? "smtp.gmail.com" : "");
+  const smtpUser = (env.SMTP_USER || "").trim() || gmailUser;
+  const smtpPass = (env.SMTP_PASS || "").trim() || gmailPass;
+  if (smtpHost && smtpUser && smtpPass) {
+    const port = Number(env.SMTP_PORT) || (smtpHost === "smtp.gmail.com" ? 465 : 587);
+    const secure = env.SMTP_SECURE !== void 0 ? env.SMTP_SECURE === "true" : port === 465;
+    const fromHeader = explicitFrom || `MM EventNest <${smtpUser}>`;
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port,
+      secure,
+      auth: {
+        user: smtpUser,
+        pass: smtpPass
+      }
+    });
+    return {
+      provider: "smtp",
+      async send({ to, subject, html, text }) {
+        const info = await transporter.sendMail({
+          from: fromHeader,
+          to,
+          subject,
+          html,
+          text
+        });
+        return { messageId: info.messageId };
+      }
+    };
+  }
+  return null;
+}
+var EmailNotificationService = class {
+  constructor(transport, env = process.env) {
+    this.history = [];
+    this.transport = transport === void 0 ? createEnvEmailTransport(env) : transport;
+    this.emailFrom = (env.EMAIL_FROM || "").trim() || "MM EventNest <onboarding@resend.dev>";
+  }
+  get isConfigured() {
+    return Boolean(this.transport);
+  }
+  get provider() {
+    return this.transport?.provider ?? "unconfigured";
+  }
+  get fromAddress() {
+    return this.emailFrom;
+  }
+  configureFromCredentials(config) {
+    const nextEnv = {
+      RESEND_API_KEY: config.resendApiKey?.trim() || process.env.RESEND_API_KEY,
+      GMAIL_USER: config.gmailUser?.trim() || process.env.GMAIL_USER,
+      GMAIL_APP_PASSWORD: config.gmailAppPassword?.trim() || process.env.GMAIL_APP_PASSWORD,
+      SMTP_HOST: process.env.SMTP_HOST,
+      SMTP_PORT: process.env.SMTP_PORT,
+      SMTP_USER: process.env.SMTP_USER,
+      SMTP_PASS: process.env.SMTP_PASS,
+      EMAIL_FROM: config.emailFrom?.trim() || process.env.EMAIL_FROM || this.emailFrom
+    };
+    this.emailFrom = nextEnv.EMAIL_FROM || this.emailFrom;
+    this.transport = createEnvEmailTransport(nextEnv);
+  }
+  async dispatch(kind, recipientEmail, template) {
+    const cleanRecipient = recipientEmail.trim();
+    const sentAt = (/* @__PURE__ */ new Date()).toISOString();
+    if (!isValidRecipientEmail(cleanRecipient)) {
+      const invalidResult = {
+        sent: false,
+        provider: this.transport?.provider ?? "unconfigured",
+        recipient: cleanRecipient,
+        subject: template.subject,
+        kind,
+        error: "Recipient email address is missing or invalid.",
+        sentAt
+      };
+      this.history.unshift(invalidResult);
+      return invalidResult;
+    }
+    if (!this.transport) {
+      const skipped = {
+        sent: false,
+        provider: "unconfigured",
+        recipient: cleanRecipient,
+        subject: template.subject,
+        kind,
+        error: "Email provider not configured. Set RESEND_API_KEY or SMTP_HOST/SMTP_USER/SMTP_PASS (or GMAIL_USER/GMAIL_APP_PASSWORD).",
+        sentAt
+      };
+      this.history.unshift(skipped);
+      return skipped;
+    }
+    try {
+      const sentInfo = await this.transport.send({
+        to: cleanRecipient,
+        subject: template.subject,
+        html: template.html,
+        text: template.text
+      });
+      const result = {
+        sent: true,
+        provider: this.transport.provider,
+        recipient: cleanRecipient,
+        subject: template.subject,
+        kind,
+        messageId: sentInfo.messageId,
+        sentAt
+      };
+      this.history.unshift(result);
+      return result;
+    } catch (err) {
+      const failed = {
+        sent: false,
+        provider: this.transport.provider,
+        recipient: cleanRecipient,
+        subject: template.subject,
+        kind,
+        error: err instanceof Error ? err.message : "Failed to send email.",
+        sentAt
+      };
+      console.error(`[MM EventNest Mailer] ${kind} to ${cleanRecipient} failed:`, failed.error);
+      this.history.unshift(failed);
+      return failed;
+    }
+  }
+  async sendTicketConfirmation(input) {
+    return this.dispatch(
+      "ticket_confirmation",
+      input.recipientEmail,
+      buildTicketConfirmationEmail(input)
+    );
+  }
+  async sendEventBookingConfirmation(input) {
+    return this.dispatch(
+      "booking_confirmation",
+      input.recipientEmail,
+      buildEventBookingConfirmationEmail(input)
+    );
+  }
+  async sendLoginSuccessNotification(input) {
+    return this.dispatch(
+      "login_notification",
+      input.recipientEmail,
+      buildLoginSuccessEmail(input)
+    );
+  }
+  async sendCustomizationConfirmation(input) {
+    return this.dispatch(
+      "customization_confirmation",
+      input.recipientEmail,
+      buildCustomizationConfirmationEmail(input)
+    );
+  }
+  async sendTestEmail(recipientEmail) {
+    const template = buildLoginSuccessEmail({
+      recipientEmail,
+      userName: "EventNest Admin Test",
+      loginTimestampIso: (/* @__PURE__ */ new Date()).toISOString(),
+      loginChannel: "SMTP / Email Delivery Verification"
+    });
+    return this.dispatch("test_notification", recipientEmail, {
+      ...template,
+      subject: "MM EventNest \xB7 Automated Email Delivery Verified"
+    });
+  }
+};
 
 // server/supabaseDb.ts
 import { createClient } from "@supabase/supabase-js";
@@ -3859,6 +4415,7 @@ async function createServerApp(options = {}) {
   const app = express();
   const auth = options.authManager ?? new AdminAuthManager(loadAdminAuthConfig(process.env));
   const customerAuth = options.customerAuthManager ?? new CustomerAuthManager(process.env.SESSION_SECRET || process.env.ADMIN_SESSION_SECRET);
+  const emailService = options.emailService ?? new EmailNotificationService(void 0, process.env);
   const supabase = options.store ? null : createSupabaseBackendBridge(process.env);
   const store = options.store ?? new EventNestStore({
     dbPath: path3.resolve(__dirname, "server/database.json"),
@@ -3914,7 +4471,7 @@ async function createServerApp(options = {}) {
       }
     });
   });
-  app.post("/api/auth/signup", verifySameOrigin, (req, res) => {
+  app.post("/api/auth/signup", verifySameOrigin, async (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     const result = store.registerCustomer(req.body ?? {});
     if (!result.ok) {
@@ -3923,9 +4480,15 @@ async function createServerApp(options = {}) {
     }
     const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
-    res.status(201).json({ authenticated: true, user: result.user, token });
+    const emailNotification = await emailService.sendLoginSuccessNotification({
+      recipientEmail: result.user.email,
+      userName: result.user.name,
+      loginTimestampIso: (/* @__PURE__ */ new Date()).toISOString(),
+      loginChannel: "New Account Registration & Sign-In"
+    });
+    res.status(201).json({ authenticated: true, user: result.user, token, emailNotification });
   });
-  app.post("/api/auth/login", verifySameOrigin, (req, res) => {
+  app.post("/api/auth/login", verifySameOrigin, async (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     const result = store.authenticateCustomer(req.body ?? {});
     if (!result.ok) {
@@ -3934,7 +4497,12 @@ async function createServerApp(options = {}) {
     }
     const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
-    res.json({ authenticated: true, user: result.user, token });
+    const emailNotification = await emailService.sendLoginSuccessNotification({
+      recipientEmail: result.user.email,
+      userName: result.user.name,
+      loginTimestampIso: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    res.json({ authenticated: true, user: result.user, token, emailNotification });
   });
   app.post("/api/auth/logout", verifySameOrigin, (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
@@ -3950,7 +4518,7 @@ async function createServerApp(options = {}) {
     "/api/bookings",
     verifySameOrigin,
     customerAuth.requireCustomerAuth,
-    (req, res) => {
+    async (req, res) => {
       const session = req.customerSession;
       const result = store.addBooking({
         ...req.body ?? {},
@@ -3961,7 +4529,20 @@ async function createServerApp(options = {}) {
         res.status(400).json({ error: result.error });
         return;
       }
-      res.status(201).json({ booking: result.booking });
+      const emailNotification = await emailService.sendEventBookingConfirmation({
+        recipientEmail: result.booking.customerEmail,
+        customerName: result.booking.customerName,
+        bookingId: result.booking.id,
+        serviceTitle: result.booking.serviceTitle,
+        planName: result.booking.planName,
+        eventDate: result.booking.eventDate,
+        venue: result.booking.venue,
+        city: result.booking.city,
+        guestCount: result.booking.guestCount,
+        totalAmount: result.booking.totalAmount,
+        advanceAmount: result.booking.advanceAmount
+      });
+      res.status(201).json({ booking: result.booking, emailNotification });
     }
   );
   app.post(
@@ -3985,7 +4566,7 @@ async function createServerApp(options = {}) {
     "/api/tickets",
     verifySameOrigin,
     customerAuth.requireCustomerAuth,
-    (req, res) => {
+    async (req, res) => {
       const session = req.customerSession;
       const result = store.addTicketOrder({
         ...req.body ?? {},
@@ -3996,7 +4577,24 @@ async function createServerApp(options = {}) {
         res.status(result.statusCode).json({ error: result.error });
         return;
       }
-      res.status(201).json({ order: result.order, concert: result.concert });
+      const emailNotification = await emailService.sendTicketConfirmation({
+        recipientEmail: result.order.holderEmail,
+        holderName: result.order.holderName,
+        ticketCode: result.order.ticketCode,
+        bookingId: result.order.id,
+        concertTitle: result.order.concertTitle,
+        artist: result.order.artist,
+        concertDate: result.order.concertDate,
+        concertTime: result.order.concertTime,
+        venue: result.order.venue,
+        city: result.order.city,
+        seatIds: result.order.seatIds,
+        zones: result.order.zones,
+        totalPaid: result.order.totalPaid,
+        paymentMethod: result.order.paymentMethod,
+        purchasedAt: result.order.purchasedAt
+      });
+      res.status(201).json({ order: result.order, concert: result.concert, emailNotification });
     }
   );
   app.post("/api/inquiries", (req, res) => {
@@ -4015,7 +4613,7 @@ async function createServerApp(options = {}) {
     "/api/travel/customizations",
     verifySameOrigin,
     customerAuth.requireCustomerAuth,
-    (req, res) => {
+    async (req, res) => {
       const session = req.customerSession;
       const result = store.addTravelCustomization({
         ...req.body ?? {},
@@ -4026,14 +4624,24 @@ async function createServerApp(options = {}) {
         res.status(result.statusCode).json({ error: result.error });
         return;
       }
-      res.status(201).json({ request: result.request });
+      const emailNotification = await emailService.sendCustomizationConfirmation({
+        recipientEmail: result.request.customerEmail,
+        customerName: result.request.customerName,
+        requestId: result.request.id,
+        categoryLabel: `Travel \xB7 ${result.request.destinationName}`,
+        packageTitle: `${result.request.packageName} (${result.request.travellers} travellers)`,
+        eventDate: result.request.preferredDate,
+        location: result.request.destinationName,
+        notes: result.request.notes
+      });
+      res.status(201).json({ request: result.request, emailNotification });
     }
   );
   app.post(
     "/api/services/customizations",
     verifySameOrigin,
     customerAuth.requireCustomerAuth,
-    (req, res) => {
+    async (req, res) => {
       const session = req.customerSession;
       const result = store.addServiceCustomization({
         ...req.body ?? {},
@@ -4044,7 +4652,17 @@ async function createServerApp(options = {}) {
         res.status(result.statusCode).json({ error: result.error });
         return;
       }
-      res.status(201).json({ request: result.request });
+      const emailNotification = await emailService.sendCustomizationConfirmation({
+        recipientEmail: result.request.customerEmail,
+        customerName: result.request.customerName,
+        requestId: result.request.id,
+        categoryLabel: result.request.serviceTitle,
+        packageTitle: result.request.planName,
+        eventDate: result.request.eventDate,
+        location: result.request.location,
+        notes: result.request.customNotes
+      });
+      res.status(201).json({ request: result.request, emailNotification });
     }
   );
   app.get("/api/admin/session", (req, res) => {
@@ -4089,6 +4707,49 @@ async function createServerApp(options = {}) {
     res.json({ authenticated: false, username: null });
   });
   app.use("/api/admin", auth.requireAdminAuth);
+  app.get("/api/admin/email-logs", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.json({
+      configured: emailService.isConfigured,
+      provider: emailService.provider,
+      emailFrom: emailService.fromAddress,
+      logs: emailService.history
+    });
+  });
+  app.get("/api/admin/email-settings", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.json({
+      configured: emailService.isConfigured,
+      provider: emailService.provider,
+      emailFrom: emailService.fromAddress,
+      hasResendKey: Boolean((process.env.RESEND_API_KEY || "").trim()),
+      hasGmailSmtp: Boolean(
+        (process.env.GMAIL_USER || "").trim() && (process.env.GMAIL_APP_PASSWORD || "").trim()
+      )
+    });
+  });
+  app.patch("/api/admin/email-settings", verifySameOrigin, (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const body = req.body ?? {};
+    emailService.configureFromCredentials(body);
+    if (!options.emailService) {
+      if (body.resendApiKey?.trim()) process.env.RESEND_API_KEY = body.resendApiKey.trim();
+      if (body.gmailUser?.trim()) process.env.GMAIL_USER = body.gmailUser.trim();
+      if (body.gmailAppPassword?.trim()) process.env.GMAIL_APP_PASSWORD = body.gmailAppPassword.trim();
+      if (body.emailFrom?.trim()) process.env.EMAIL_FROM = body.emailFrom.trim();
+    }
+    res.json({
+      configured: emailService.isConfigured,
+      provider: emailService.provider,
+      emailFrom: emailService.fromAddress
+    });
+  });
+  app.post("/api/admin/email-test", verifySameOrigin, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const recipientEmail = typeof req.body?.recipientEmail === "string" ? req.body.recipientEmail.trim() : store.getOfficeSettings().email;
+    const emailNotification = await emailService.sendTestEmail(recipientEmail);
+    res.status(emailNotification.sent ? 200 : 400).json({ emailNotification });
+  });
   app.get("/api/admin/dashboard", (_req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.json(store.getAdminDashboard());
