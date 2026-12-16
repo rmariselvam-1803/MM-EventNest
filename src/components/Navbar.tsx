@@ -17,7 +17,6 @@ const NAV_LINKS: { label: string; page: RoutePage }[] = [
   { label: 'About', page: 'about' },
   { label: 'Concerts', page: 'concerts' },
   { label: 'My Bookings', page: 'my-bookings' },
-  { label: 'My Tickets', page: 'my-tickets' },
   { label: 'Services', page: 'services' },
   { label: 'Contact', page: 'contact' },
 ];
@@ -61,7 +60,9 @@ export function Navbar({
               (item.page === 'services' &&
                 (currentPage === 'service-detail' || currentPage === 'book')) ||
               (item.page === 'concerts' &&
-                (currentPage === 'concert-seats' || currentPage === 'checkout'));
+                (currentPage === 'concert-seats' ||
+                  currentPage === 'checkout' ||
+                  currentPage === 'my-tickets'));
             return (
               <button
                 key={item.page}
@@ -74,11 +75,6 @@ export function Navbar({
                 }`}
               >
                 {item.label}
-                {item.page === 'my-tickets' && ticketsCount > 0 && (
-                  <span className="ml-1.5 text-xs text-[#F5B841] tabular-nums">
-                    ({ticketsCount})
-                  </span>
-                )}
                 {item.page === 'my-bookings' && bookingsCount > 0 && (
                   <span className="ml-1.5 text-xs text-white/60 tabular-nums">
                     ({bookingsCount})
@@ -152,7 +148,9 @@ export function Navbar({
               (item.page === 'services' &&
                 (currentPage === 'service-detail' || currentPage === 'book')) ||
               (item.page === 'concerts' &&
-                (currentPage === 'concert-seats' || currentPage === 'checkout'));
+                (currentPage === 'concert-seats' ||
+                  currentPage === 'checkout' ||
+                  currentPage === 'my-tickets'));
             return (
               <button
                 key={item.page}
@@ -165,7 +163,7 @@ export function Navbar({
                 }`}
               >
                 <span>{item.label}</span>
-                {item.page === 'my-tickets' && (
+                {item.page === 'concerts' && ticketsCount > 0 && (
                   <span className="text-xs text-[#F5B841] tabular-nums">{ticketsCount}</span>
                 )}
                 {item.page === 'my-bookings' && (

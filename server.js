@@ -22,6 +22,23 @@ function hashPassword(password, saltHex) {
 }
 function verifyPassword(password, storedHash) {
   const parts = storedHash.split("$");
+  if (parts.length === 4 && parts[0] === "pbkdf2") {
+    const [, saltHex, iterStr, expectedHex2] = parts;
+    const iterations = Number(iterStr) || 1e5;
+    try {
+      const expectedBuf = Buffer.from(expectedHex2, "hex");
+      const derivedBuf = crypto.pbkdf2Sync(
+        password,
+        Buffer.from(saltHex, "hex"),
+        iterations,
+        expectedBuf.length || 32,
+        "sha256"
+      );
+      return expectedBuf.length > 0 && crypto.timingSafeEqual(expectedBuf, derivedBuf);
+    } catch {
+      return false;
+    }
+  }
   if (parts.length !== 3 || parts[0] !== "scrypt") {
     return false;
   }
@@ -205,6 +222,11 @@ var AdminAuthManager = class {
     this.sessions.delete(sessionId);
   }
   getSessionFromRequest(req) {
+    const headerToken = req.headers["x-admin-token"];
+    if (typeof headerToken === "string" && headerToken.trim()) {
+      const fromHeader = this.verifySessionToken(headerToken.trim());
+      if (fromHeader) return fromHeader;
+    }
     const cookies = parseCookies(req.headers.cookie);
     return this.verifySessionToken(cookies[SESSION_COOKIE_NAME]);
   }
@@ -299,6 +321,11 @@ var CustomerAuthManager = class {
     }
   }
   getSessionFromRequest(req) {
+    const headerToken = req.headers["x-customer-token"];
+    if (typeof headerToken === "string" && headerToken.trim()) {
+      const fromHeader = this.verifySessionToken(headerToken.trim());
+      if (fromHeader) return fromHeader;
+    }
     const cookies = parseCookies(req.headers.cookie);
     return this.verifySessionToken(cookies[CUSTOMER_SESSION_COOKIE_NAME]);
   }
@@ -3896,7 +3923,7 @@ async function createServerApp(options = {}) {
     }
     const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
-    res.status(201).json({ authenticated: true, user: result.user });
+    res.status(201).json({ authenticated: true, user: result.user, token });
   });
   app.post("/api/auth/login", verifySameOrigin, (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
@@ -3907,7 +3934,7 @@ async function createServerApp(options = {}) {
     }
     const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
-    res.json({ authenticated: true, user: result.user });
+    res.json({ authenticated: true, user: result.user, token });
   });
   app.post("/api/auth/logout", verifySameOrigin, (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
@@ -4052,7 +4079,7 @@ async function createServerApp(options = {}) {
     auth.clearLoginFailures(clientIp);
     const { token } = auth.createSession(check.username);
     auth.setSessionCookie(res, token, req);
-    res.json({ authenticated: true, username: check.username });
+    res.json({ authenticated: true, username: check.username, token });
   });
   app.post("/api/admin/logout", verifySameOrigin, (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");

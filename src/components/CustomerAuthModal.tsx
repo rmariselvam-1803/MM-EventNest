@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, Mail, Phone, Sparkles, User, X } from 'lucide-react';
-import { loginCustomer, signupCustomer } from '../utils/adminApi';
+import { loginCustomer, signupCustomer, type EmailNotificationResult } from '../utils/adminApi';
 import type { UserAccount } from '../types';
 
 interface CustomerAuthModalProps {
@@ -8,7 +8,10 @@ interface CustomerAuthModalProps {
   contextLabel?: string;
   initialMode?: 'login' | 'signup';
   onClose: () => void;
-  onAuthenticated: (user: UserAccount) => void;
+  onAuthenticated: (
+    user: UserAccount,
+    emailNotification?: EmailNotificationResult
+  ) => void;
 }
 
 export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
@@ -42,7 +45,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         setError('Unable to complete authentication.');
         return;
       }
-      onAuthenticated(payload.user);
+      onAuthenticated(payload.user, payload.emailNotification);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {

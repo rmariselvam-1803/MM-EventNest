@@ -7,6 +7,8 @@ import { formatDisplayDate, formatINR } from '../utils/format';
 interface CheckoutPageProps {
   concert: ConcertEvent;
   selectedSeatIds: string[];
+  defaultHolderName?: string;
+  defaultHolderEmail?: string;
   onBackToSeats: () => void;
   onCompletePurchase: (order: TicketOrder) => void;
 }
@@ -20,14 +22,16 @@ const UPI_APPS = [
 export function CheckoutPage({
   concert,
   selectedSeatIds,
+  defaultHolderName = '',
+  defaultHolderEmail = '',
   onBackToSeats,
   onCompletePurchase,
 }: CheckoutPageProps) {
   const [method, setMethod] = useState<'upi' | 'card'>('upi');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [form, setForm] = useState<PaymentInput>({
-    holderName: '',
-    holderEmail: '',
+    holderName: defaultHolderName,
+    holderEmail: defaultHolderEmail,
     upiId: '',
     cardName: '',
     cardNumber: '',

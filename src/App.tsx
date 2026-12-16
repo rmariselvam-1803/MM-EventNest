@@ -403,12 +403,21 @@ export default function App() {
   );
 
   const handleCustomerAuthenticated = useCallback(
-    async (user: UserAccount) => {
+    async (
+      user: UserAccount,
+      emailNotification?: { sent: boolean; recipient: string; provider?: string }
+    ) => {
       setCurrentUser(user);
       await loadCustomerOrdersForSession();
       const pending = pendingAuthAction;
       setPendingAuthAction(null);
-      addToast('success', `Signed in as ${user.name}`, 'Your bookings and passes are linked to your account.');
+      addToast(
+        'success',
+        `Signed in as ${user.name}`,
+        emailNotification?.sent
+          ? `Login notification emailed to ${emailNotification.recipient}.`
+          : 'Your bookings and passes are linked to your account.'
+      );
       if (pending) {
         await pending.onAuthenticated(user);
       }
@@ -455,12 +464,14 @@ export default function App() {
 
   const handleCompleteBooking = async (newBooking: Booking) => {
     try {
-      const { booking } = await createCustomerBooking(newBooking);
+      const { booking, emailNotification } = await createCustomerBooking(newBooking);
       setBookings((prev) => [booking, ...prev]);
       addToast(
         'success',
         'Event Booking Reserved',
-        `${booking.id} — 30% advance recorded for ${booking.serviceTitle}.`
+        emailNotification?.sent
+          ? `${booking.id} confirmed — confirmation email sent to ${emailNotification.recipient}.`
+          : `${booking.id} — 30% advance recorded for ${booking.serviceTitle}.`
       );
     } catch {
       setBookings((prev) => [newBooking, ...prev]);
@@ -559,7 +570,9 @@ export default function App() {
         addToast(
           'success',
           'Concert Tickets Issued',
-          `Pass ${res.order.ticketCode} for seats ${res.order.seatIds.join(', ')} is ready.`
+          res.emailNotification?.sent
+            ? `Pass ${res.order.ticketCode} issued and emailed to ${res.emailNotification.recipient}.`
+            : `Pass ${res.order.ticketCode} for seats ${res.order.seatIds.join(', ')} is ready.`
         );
         navigateTo('my-tickets');
       } catch (err) {
@@ -1365,7 +1378,9 @@ export default function App() {
             {currentPage === 'concerts' && (
               <ConcertsPage
                 concerts={concerts}
+                ticketsCount={tickets.length}
                 onSelectConcert={handleSelectConcert}
+                onOpenMyTickets={() => navigateTo('my-tickets')}
               />
             )}
 
@@ -1382,7 +1397,9 @@ export default function App() {
               ) : (
                 <ConcertsPage
                   concerts={concerts}
+                  ticketsCount={tickets.length}
                   onSelectConcert={handleSelectConcert}
+                  onOpenMyTickets={() => navigateTo('my-tickets')}
                 />
               ))}
 
@@ -1391,13 +1408,17 @@ export default function App() {
                 <CheckoutPage
                   concert={activeConcert}
                   selectedSeatIds={selectedSeatIds}
+                  defaultHolderName={currentUser?.name || ''}
+                  defaultHolderEmail={currentUser?.email || ''}
                   onBackToSeats={() => navigateTo('concert-seats')}
                   onCompletePurchase={handleCompleteTicketPurchase}
                 />
               ) : (
                 <ConcertsPage
                   concerts={concerts}
+                  ticketsCount={tickets.length}
                   onSelectConcert={handleSelectConcert}
+                  onOpenMyTickets={() => navigateTo('my-tickets')}
                 />
               ))}
 
@@ -1430,13 +1451,21 @@ export default function App() {
 
             {currentPage === 'auth' && (
               <AuthPage
-                onSuccessAuth={(user, mode) => {
-                  void handleCustomerAuthenticated(user);
-                  addToast(
-                    'success',
-                    mode === 'login' ? `Welcome back, ${user.name}` : `Account created for ${user.name}`,
-                    'Your MM EventNest client lounge is ready.'
-                  );
+                onSuccessAuth={(user, mode, emailNotification) => {
+                  void handleCustomerAuthenticated(user, emailNotification);
+                  if (mode === 'signup') {
+                    addToast(
+                      'success',
+                      `Account created for ${user.name}`,
+                      'Your MM EventNest client lounge is ready.'
+                    );
+                  } else if (emailNotification?.sent) {
+                    addToast(
+                      'success',
+                      `Welcome back, ${user.name}`,
+                      `Login notification sent to ${emailNotification.recipient}.`
+                    );
+                  }
                   navigateTo('home');
                 }}
               />
