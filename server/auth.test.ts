@@ -823,9 +823,10 @@ test('EmailNotificationService and Express API send automatic login, ticket, and
   const authManager = new AdminAuthManager({
     username: 'admin',
     passwordHash: hashPassword('admin@123'),
-    secret: 'test-email-secret',
+    sessionSecret: 'test-email-secret-with-plenty-of-entropy-12345',
+    isConfigured: true,
   });
-  const app = createServerApp({ store, authManager, emailService });
+  const app = await createServerApp({ store, authManager, emailService });
 
   const adminLogin = await invokeExpress(app, 'POST', '/api/admin/login', {
     body: { username: 'admin', password: 'admin@123' },
