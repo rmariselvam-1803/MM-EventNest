@@ -1310,6 +1310,27 @@ export class EventNestStore {
     return { ok: true, order: cloneData(order), concert: cloneData(concert) };
   }
 
+  deleteTicketOrder(
+    ticketId: string
+  ): { deleted: boolean; concert?: ConcertEvent } {
+    const target = this.tickets.find((t) => t.id === ticketId);
+    if (!target) return { deleted: false };
+
+    let updatedConcert: ConcertEvent | undefined;
+    const concert = this.concerts.find((c) => c.id === target.concertId);
+    if (concert && Array.isArray(target.seatIds) && target.seatIds.length > 0) {
+      const releaseSet = new Set(target.seatIds);
+      concert.seats = concert.seats.map((s) =>
+        releaseSet.has(s.id) ? { ...s, status: 'available' } : s
+      );
+      updatedConcert = cloneData(concert);
+    }
+
+    this.tickets = this.tickets.filter((t) => t.id !== ticketId);
+    this.persistToDisk();
+    return { deleted: true, concert: updatedConcert };
+  }
+
   addServicePlan(serviceId: ServiceId, input: NewServicePlanInput): ServiceItem | null {
     const svc = this.services.find((s) => s.id === serviceId);
     if (!svc || !input.name?.trim()) return null;

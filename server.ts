@@ -506,6 +506,19 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     }
   );
 
+  app.delete(
+    '/api/admin/tickets/:id',
+    verifySameOrigin,
+    (req: Request, res: Response) => {
+      const outcome = store.deleteTicketOrder(req.params.id);
+      if (!outcome.deleted) {
+        res.status(404).json({ error: 'Ticket order not found.' });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.id, concert: outcome.concert });
+    }
+  );
+
   app.post(
     '/api/admin/services/:serviceId/plans',
     verifySameOrigin,
