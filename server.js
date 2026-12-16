@@ -2794,6 +2794,22 @@ var EventNestStore = class {
     this.persistToDisk();
     return { ok: true, order: cloneData(order), concert: cloneData(concert) };
   }
+  deleteTicketOrder(ticketId) {
+    const target = this.tickets.find((t) => t.id === ticketId);
+    if (!target) return { deleted: false };
+    let updatedConcert;
+    const concert = this.concerts.find((c) => c.id === target.concertId);
+    if (concert && Array.isArray(target.seatIds) && target.seatIds.length > 0) {
+      const releaseSet = new Set(target.seatIds);
+      concert.seats = concert.seats.map(
+        (s) => releaseSet.has(s.id) ? { ...s, status: "available" } : s
+      );
+      updatedConcert = cloneData(concert);
+    }
+    this.tickets = this.tickets.filter((t) => t.id !== ticketId);
+    this.persistToDisk();
+    return { deleted: true, concert: updatedConcert };
+  }
   addServicePlan(serviceId, input) {
     const svc = this.services.find((s) => s.id === serviceId);
     if (!svc || !input.name?.trim()) return null;
@@ -3585,8 +3601,38 @@ function isValidRecipientEmail(email) {
   return EMAIL_REGEX.test(email.trim());
 }
 function createEnvEmailTransport(env = process.env) {
+  const brevoKey = (env.BREVO_API_KEY || "").trim();
   const resendKey = (env.RESEND_API_KEY || "").trim();
   const explicitFrom = (env.EMAIL_FROM || "").trim();
+  if (brevoKey) {
+    const emailMatch = explicitFrom.match(/<([^>]+)>/);
+    const senderEmail = emailMatch ? emailMatch[1].trim() : explicitFrom || "rmariselvam2007@gmail.com";
+    const senderName = explicitFrom.replace(/<[^>]+>/, "").trim() || "MM EventNest";
+    return {
+      provider: "brevo",
+      async send({ to, subject, html, text }) {
+        const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+          method: "POST",
+          headers: {
+            "api-key": brevoKey,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            sender: { name: senderName, email: senderEmail },
+            to: [{ email: to }],
+            subject,
+            htmlContent: html,
+            textContent: text
+          })
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(payload.message || `Brevo HTTP ${res.status}`);
+        }
+        return { messageId: payload.messageId };
+      }
+    };
+  }
   if (resendKey) {
     const fromHeader = explicitFrom || "MM EventNest <onboarding@resend.dev>";
     return {
@@ -3659,6 +3705,7 @@ var EmailNotificationService = class {
   }
   configureFromCredentials(config) {
     const nextEnv = {
+      BREVO_API_KEY: config.brevoApiKey?.trim() || process.env.BREVO_API_KEY,
       RESEND_API_KEY: config.resendApiKey?.trim() || process.env.RESEND_API_KEY,
       GMAIL_USER: config.gmailUser?.trim() || process.env.GMAIL_USER,
       GMAIL_APP_PASSWORD: config.gmailAppPassword?.trim() || process.env.GMAIL_APP_PASSWORD,
@@ -4723,6 +4770,7 @@ async function createServerApp(options = {}) {
       provider: emailService.provider,
       emailFrom: emailService.fromAddress,
       hasResendKey: Boolean((process.env.RESEND_API_KEY || "").trim()),
+      hasBrevoKey: Boolean((process.env.BREVO_API_KEY || "").trim()),
       hasGmailSmtp: Boolean(
         (process.env.GMAIL_USER || "").trim() && (process.env.GMAIL_APP_PASSWORD || "").trim()
       )
@@ -4733,6 +4781,7 @@ async function createServerApp(options = {}) {
     const body = req.body ?? {};
     emailService.configureFromCredentials(body);
     if (!options.emailService) {
+      if (body.brevoApiKey?.trim()) process.env.BREVO_API_KEY = body.brevoApiKey.trim();
       if (body.resendApiKey?.trim()) process.env.RESEND_API_KEY = body.resendApiKey.trim();
       if (body.gmailUser?.trim()) process.env.GMAIL_USER = body.gmailUser.trim();
       if (body.gmailAppPassword?.trim()) process.env.GMAIL_APP_PASSWORD = body.gmailAppPassword.trim();
@@ -4806,6 +4855,18 @@ async function createServerApp(options = {}) {
         return;
       }
       res.json({ deleted: true, id: req.params.id });
+    }
+  );
+  app.delete(
+    "/api/admin/tickets/:id",
+    verifySameOrigin,
+    (req, res) => {
+      const outcome = store.deleteTicketOrder(req.params.id);
+      if (!outcome.deleted) {
+        res.status(404).json({ error: "Ticket order not found." });
+        return;
+      }
+      res.json({ deleted: true, id: req.params.id, concert: outcome.concert });
     }
   );
   app.post(
