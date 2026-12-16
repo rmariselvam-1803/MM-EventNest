@@ -12,6 +12,11 @@ import {
 } from './auth.ts';
 import { EventNestStore } from './store.ts';
 import { createSupabaseBackendBridge } from './supabaseDb.ts';
+import { EmailNotificationService, type EmailTransportAdapter } from './mailer.ts';
+import {
+  buildLoginSuccessEmail,
+  buildTicketConfirmationEmail,
+} from '../src/utils/emailTemplates.ts';
 import { createServerApp } from '../server.ts';
 
 interface InProcessResponse {
@@ -744,4 +749,187 @@ test('EventNestStore integrates with SupabaseBackendBridge for startup hydration
   store.updateServicePlan('wedding', 'wed-basic', { price: 20500 });
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(persistedSnapshots.length, 1);
+});
+
+test('Email templates escape HTML and render ticket and login details without hardcoded emails', () => {
+  const ticketMail = buildTicketConfirmationEmail({
+    recipientEmail: 'ananya.live@example.com',
+    holderName: 'Ananya <VIP>',
+    ticketCode: 'MMT-2026-9911',
+    bookingId: 'TKT-9911',
+    concertTitle: 'Anirudh Live & Unplugged',
+    artist: 'Anirudh Ravichander',
+    concertDate: '2026-12-28',
+    concertTime: '7:30 PM',
+    venue: 'Nehru Indoor Stadium',
+    city: 'Chennai',
+    seatIds: ['A1', 'A2'],
+    zones: ['vip'],
+    totalPaid: 3000,
+    paymentMethod: 'upi',
+    purchasedAt: '2026-12-16',
+  });
+  assert.match(ticketMail.subject, /Anirudh Live & Unplugged/);
+  assert.match(ticketMail.subject, /MMT-2026-9911/);
+  assert.ok(ticketMail.html.includes('Ananya &lt;VIP&gt;'));
+  assert.ok(ticketMail.html.includes('Nehru Indoor Stadium, Chennai'));
+  assert.ok(ticketMail.html.includes('A1, A2'));
+  assert.ok(ticketMail.text.includes('MMT-2026-9911'));
+
+  const loginMail = buildLoginSuccessEmail({
+    recipientEmail: 'karthik.user@example.com',
+    userName: 'Karthik',
+    loginTimestampIso: '2026-12-16T05:00:00.000Z',
+  });
+  assert.match(loginMail.subject, /Login Successful/);
+  assert.ok(loginMail.html.includes('karthik.user@example.com'));
+  assert.ok(loginMail.text.includes('Karthik'));
+});
+
+test('EmailNotificationService and Express API send automatic login, ticket, and booking emails to actual user addresses', async () => {
+  const sentMessages: { to: string; subject: string; html: string; text: string }[] = [];
+  const mockTransport: EmailTransportAdapter = {
+    provider: 'custom',
+    async send(msg) {
+      sentMessages.push(msg);
+      return { messageId: `mock-${sentMessages.length}` };
+    },
+  };
+
+  // Unconfigured service handles skipped notifications gracefully
+  const unconfiguredMailer = new EmailNotificationService(null, {});
+  assert.equal(unconfiguredMailer.isConfigured, false);
+  const skippedRes = await unconfiguredMailer.sendLoginSuccessNotification({
+    recipientEmail: 'guest@example.com',
+    userName: 'Guest',
+    loginTimestampIso: new Date().toISOString(),
+  });
+  assert.equal(skippedRes.sent, false);
+  assert.equal(skippedRes.provider, 'unconfigured');
+
+  // Invalid email address is rejected cleanly
+  const emailService = new EmailNotificationService(mockTransport);
+  assert.equal(emailService.isConfigured, true);
+  const invalidRes = await emailService.sendLoginSuccessNotification({
+    recipientEmail: 'not-an-email',
+    userName: 'Bad',
+    loginTimestampIso: new Date().toISOString(),
+  });
+  assert.equal(invalidRes.sent, false);
+  assert.equal(sentMessages.length, 0);
+
+  // Full Express integration: Login -> Booking -> Ticket Purchase -> Admin Email Logs
+  const store = new EventNestStore();
+  const authManager = new AdminAuthManager({
+    username: 'admin',
+    passwordHash: hashPassword('admin@123'),
+    secret: 'test-email-secret',
+  });
+  const app = createServerApp({ store, authManager, emailService });
+
+  const adminLogin = await invokeExpress(app, 'POST', '/api/admin/login', {
+    body: { username: 'admin', password: 'admin@123' },
+  });
+  const adminToken = adminLogin.json<{ token: string }>().token;
+
+  const concertRes = await invokeExpress(app, 'POST', '/api/admin/concerts', {
+    headers: { 'X-Admin-Token': adminToken },
+    body: {
+      title: 'MM Arena Night',
+      artist: 'A. R. Rahman Ensemble',
+      venue: 'Jawaharlal Nehru Stadium',
+      city: 'Chennai',
+      date: '2027-01-20',
+      time: '7:00 PM',
+      tierPrices: { vip: 2000, gold: 1000, regular: 500 },
+    },
+  });
+  assert.equal(concertRes.status, 201);
+  const concertId = concertRes.json<{ concert: { id: string } }>().concert.id;
+
+  const signupRes = await invokeExpress(app, 'POST', '/api/auth/signup', {
+    body: {
+      name: 'Priya Nair',
+      email: 'priya.nair@example.com',
+      phone: '9876543210',
+      password: 'Password@123',
+    },
+  });
+  assert.equal(signupRes.status, 201);
+
+  // 1. Login triggers email notification to user's registered email
+  const loginRes = await invokeExpress(app, 'POST', '/api/auth/login', {
+    body: { email: 'priya.nair@example.com', password: 'Password@123' },
+  });
+  assert.equal(loginRes.status, 200);
+  const loginBody = loginRes.json<{
+    token: string;
+    emailNotification: { sent: boolean; recipient: string; kind: string };
+  }>();
+  assert.equal(loginBody.emailNotification.sent, true);
+  assert.equal(loginBody.emailNotification.recipient, 'priya.nair@example.com');
+  assert.equal(loginBody.emailNotification.kind, 'login_notification');
+
+  // 2. Ticket booking triggers confirmation email to user-entered holderEmail
+  const ticketRes = await invokeExpress(app, 'POST', '/api/tickets', {
+    headers: { 'X-Customer-Token': loginBody.token },
+    body: {
+      concertId,
+      seatIds: ['A1', 'A2'],
+      zones: ['vip'],
+      holderName: 'Priya Nair',
+      holderEmail: 'priya.tickets@example.com',
+      paymentMethod: 'upi',
+      totalPaid: 4000,
+    },
+  });
+  assert.equal(ticketRes.status, 201);
+  const ticketBody = ticketRes.json<{
+    order: { ticketCode: string; holderEmail: string };
+    emailNotification: { sent: boolean; recipient: string; kind: string };
+  }>();
+  assert.equal(ticketBody.emailNotification.sent, true);
+  assert.equal(ticketBody.emailNotification.recipient, 'priya.tickets@example.com');
+  assert.equal(ticketBody.emailNotification.kind, 'ticket_confirmation');
+
+  const dispatchedTicketEmail = sentMessages.find((m) => m.to === 'priya.tickets@example.com');
+  assert.ok(dispatchedTicketEmail);
+  assert.ok(dispatchedTicketEmail.html.includes(ticketBody.order.ticketCode));
+  assert.ok(dispatchedTicketEmail.html.includes('MM Arena Night'));
+  assert.ok(dispatchedTicketEmail.html.includes('A1, A2'));
+
+  // 3. Event booking triggers confirmation email to entered customerEmail
+  const bookingRes = await invokeExpress(app, 'POST', '/api/bookings', {
+    headers: { 'X-Customer-Token': loginBody.token },
+    body: {
+      serviceId: 'wedding',
+      serviceTitle: 'Wedding Event Decoration',
+      planId: 'wed-premium',
+      planName: 'Premium',
+      eventDate: '2027-02-14',
+      city: 'Chennai',
+      venue: 'ITC Grand Chola',
+      guestCount: 300,
+      customerName: 'Priya Nair',
+      customerEmail: 'priya.wedding@example.com',
+      customerPhone: '9876543210',
+      totalAmount: 49999,
+    },
+  });
+  assert.equal(bookingRes.status, 201);
+  const bookingBody = bookingRes.json<{
+    emailNotification: { sent: boolean; recipient: string; kind: string };
+  }>();
+  assert.equal(bookingBody.emailNotification.sent, true);
+  assert.equal(bookingBody.emailNotification.recipient, 'priya.wedding@example.com');
+  assert.equal(bookingBody.emailNotification.kind, 'booking_confirmation');
+
+  // 4. Admin email logs endpoint exposes delivery records
+  const logsRes = await invokeExpress(app, 'GET', '/api/admin/email-logs', {
+    headers: { 'X-Admin-Token': adminToken },
+  });
+  assert.equal(logsRes.status, 200);
+  const logsData = logsRes.json<{ configured: boolean; logs: { recipient: string; kind: string }[] }>();
+  assert.equal(logsData.configured, true);
+  assert.equal(logsData.logs.length, 4); // 1 invalid attempt + 3 sent
 });
