@@ -61,6 +61,7 @@ interface AdminPortalProps {
   onSaveOffice?: (updates: Partial<OfficeSettings>) => Promise<void> | void;
   onUpdateBookingStatus: (bookingId: string, status: BookingStatus) => void;
   onDeleteBooking?: (bookingId: string) => void;
+  onDeleteTicket?: (ticketId: string) => void;
   onAddServicePlan?: (
     serviceId: ServiceId,
     plan: {
@@ -242,6 +243,7 @@ export function AdminPortal({
   onSaveOffice = () => {},
   onUpdateBookingStatus,
   onDeleteBooking = () => {},
+  onDeleteTicket = () => {},
   onAddServicePlan = () => {},
   onUpdateServicePlan,
   onDeleteServicePlan = () => {},
@@ -424,8 +426,11 @@ export function AdminPortal({
           {activeTab === 'bookings' && (
             <AdminBookings
               bookings={bookings}
+              tickets={tickets}
               onUpdateStatus={onUpdateBookingStatus}
               onDeleteBooking={onDeleteBooking}
+              onDeleteTicket={onDeleteTicket}
+              onCheckInTicket={onVerifyTicket}
             />
           )}
           {activeTab === 'services' && (

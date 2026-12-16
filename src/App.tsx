@@ -47,6 +47,7 @@ import {
   createServiceCustomization,
   createTravelCustomization,
   deleteAdminBooking,
+  deleteAdminTicket,
   deleteAdminCity,
   deleteAdminCityVenue,
   deleteAdminConcert,
@@ -467,19 +468,24 @@ export default function App() {
       const { booking, emailNotification } = await createCustomerBooking(newBooking);
       setBookings((prev) => [booking, ...prev]);
       addToast(
-        'success',
+        emailNotification?.sent ? 'success' : 'info',
         'Event Booking Reserved',
         emailNotification?.sent
           ? `${booking.id} confirmed — confirmation email sent to ${emailNotification.recipient}.`
-          : `${booking.id} — 30% advance recorded for ${booking.serviceTitle}.`
+          : `${booking.id} saved (${booking.serviceTitle}). Confirmation email could not be sent: ${emailNotification?.error || 'email provider not configured in Admin.'}`
       );
-    } catch {
-      setBookings((prev) => [newBooking, ...prev]);
-      addToast(
-        'success',
-        'Event Booking Reserved',
-        `${newBooking.id} — 30% advance recorded for ${newBooking.serviceTitle}.`
-      );
+    } catch (err) {
+      if (err instanceof BackendUnavailableError) {
+        setBookings((prev) => [newBooking, ...prev]);
+        addToast(
+          'success',
+          'Event Booking Reserved',
+          `${newBooking.id} — 30% advance recorded for ${newBooking.serviceTitle}.`
+        );
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'Unable to save booking.';
+      addToast('error', 'Booking Failed', message);
     }
   };
 
@@ -522,6 +528,19 @@ export default function App() {
       addToast('info', 'Booking Deleted', `Reservation ${bookingId} removed.`);
     } catch (err) {
       handleAdminApiError(err, 'Unable to Delete Booking');
+    }
+  };
+
+  const handleDeleteTicket = async (ticketId: string) => {
+    try {
+      const { concert } = await deleteAdminTicket(ticketId);
+      setTickets((prev) => prev.filter((t) => t.id !== ticketId));
+      if (concert) {
+        setConcerts((prev) => prev.map((c) => (c.id === concert.id ? concert : c)));
+      }
+      addToast('info', 'Ticket Order Deleted', `Concert ticket ${ticketId} removed and seats freed.`);
+    } catch (err) {
+      handleAdminApiError(err, 'Unable to Delete Ticket Order');
     }
   };
 
@@ -568,11 +587,11 @@ export default function App() {
         setConcerts((prev) => prev.map((c) => (c.id === res.concert.id ? res.concert : c)));
         setSelectedSeatIds([]);
         addToast(
-          'success',
+          res.emailNotification?.sent ? 'success' : 'info',
           'Concert Tickets Issued',
           res.emailNotification?.sent
             ? `Pass ${res.order.ticketCode} issued and emailed to ${res.emailNotification.recipient}.`
-            : `Pass ${res.order.ticketCode} for seats ${res.order.seatIds.join(', ')} is ready.`
+            : `Pass ${res.order.ticketCode} issued for seats ${res.order.seatIds.join(', ')}. Confirmation email pending: ${res.emailNotification?.error || 'configure email sender in Admin -> Office & Location.'}`
         );
         navigateTo('my-tickets');
       } catch (err) {
@@ -1262,6 +1281,7 @@ export default function App() {
             onSaveOffice={handleSaveOffice}
             onUpdateBookingStatus={handleUpdateBookingStatus}
             onDeleteBooking={handleDeleteBooking}
+            onDeleteTicket={handleDeleteTicket}
             onAddServicePlan={handleAddServicePlan}
             onUpdateServicePlan={handleUpdateServicePlan}
             onDeleteServicePlan={handleDeleteServicePlan}

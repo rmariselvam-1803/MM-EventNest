@@ -415,6 +415,16 @@ export async function deleteAdminBooking(bookingId: string): Promise<{ deleted: 
   return parseJsonResponse<{ deleted: boolean; id: string }>(res);
 }
 
+export async function deleteAdminTicket(
+  ticketId: string
+): Promise<{ deleted: boolean; id: string; concert?: ConcertEvent }> {
+  const res = await apiFetch(`/api/admin/tickets/${encodeURIComponent(ticketId)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  return parseJsonResponse<{ deleted: boolean; id: string; concert?: ConcertEvent }>(res);
+}
+
 export async function createAdminServicePlan(
   serviceId: ServiceId,
   plan: {
@@ -957,6 +967,7 @@ export interface AdminEmailSettingsPayload {
   provider: string;
   emailFrom: string;
   hasResendKey: boolean;
+  hasBrevoKey?: boolean;
   hasGmailSmtp: boolean;
 }
 
@@ -967,6 +978,7 @@ export async function fetchAdminEmailSettings(): Promise<AdminEmailSettingsPaylo
 
 export async function saveAdminEmailSettings(input: {
   resendApiKey?: string;
+  brevoApiKey?: string;
   gmailUser?: string;
   gmailAppPassword?: string;
   emailFrom?: string;
