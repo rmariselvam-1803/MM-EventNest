@@ -16,6 +16,7 @@ import {
   buildGoogleMapsLinkUrl,
 } from '../utils/contactInfo';
 import { SmartImage } from '../components/SmartImage';
+import { isStrictTenDigitPhone, sanitizePhoneInput } from '../utils/phone';
 
 export interface ContactInquiryPayload {
   name: string;
@@ -61,6 +62,10 @@ export function ContactPage({
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError('Please enter a valid email address.');
+      return;
+    }
+    if (phone.trim() && !isStrictTenDigitPhone(phone)) {
+      setError('Phone number must be strictly 10 digits (10 digits only).');
       return;
     }
     if (message.trim().length < 10) {
@@ -232,14 +237,17 @@ export function ContactPage({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="contact-phone" className="block text-sm font-medium text-[#1E1B4B] mb-1.5">
-                      Phone Number
+                      Phone Number (10 digits)
                     </label>
                     <input
                       id="contact-phone"
                       type="tel"
+                      inputMode="numeric"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+91 8270365531"
+                      onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+                      placeholder="8270365531"
                       className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
                     />
                   </div>

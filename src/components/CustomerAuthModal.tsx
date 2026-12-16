@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, Mail, Phone, Sparkles, User, X } from 'lucide-react';
 import { loginCustomer, signupCustomer, type EmailNotificationResult } from '../utils/adminApi';
+import { isStrictTenDigitPhone, sanitizePhoneInput } from '../utils/phone';
 import type { UserAccount } from '../types';
 
 interface CustomerAuthModalProps {
@@ -34,6 +35,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (mode === 'signup' && phone.trim() && !isStrictTenDigitPhone(phone)) {
+      setError('Phone number must be strictly 10 digits (10 digits only).');
+      return;
+    }
     setSubmitting(true);
     try {
       const payload =
@@ -143,14 +148,19 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
             {mode === 'signup' && (
               <div>
-                <label className="block text-xs font-semibold text-[#1E1B4B] mb-1">Phone Number</label>
+                <label className="block text-xs font-semibold text-[#1E1B4B] mb-1">
+                  Phone Number (10 digits)
+                </label>
                 <div className="relative">
                   <Phone className="w-4 h-4 text-[#6B6682] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    pattern="[0-9]{10}"
+                    maxLength={10}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98765 43210"
+                    onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+                    placeholder="9876543210"
                     className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#EDE9FE] bg-[#FAF8F5] text-sm text-[#1E1B4B] focus:outline-none focus:border-[#4C1D95]"
                   />
                 </div>

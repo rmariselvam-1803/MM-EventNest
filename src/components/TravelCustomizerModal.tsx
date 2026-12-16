@@ -16,6 +16,7 @@ import type {
 } from '../types';
 import { calculateTravelCustomizationEstimate } from '../utils/bookingLogic';
 import { formatINR } from '../utils/format';
+import { isStrictTenDigitPhone, sanitizePhoneInput } from '../utils/phone';
 
 interface TravelCustomizerModalProps {
   destinations: TravelDestination[];
@@ -141,8 +142,8 @@ export function TravelCustomizerModal({
       setError('Please enter a valid email address.');
       return;
     }
-    if (customerPhone.replace(/\D/g, '').length < 10) {
-      setError('Please enter a valid 10-digit phone number.');
+    if (!isStrictTenDigitPhone(customerPhone)) {
+      setError('Please enter a strict 10-digit phone number (10 digits only).');
       return;
     }
 
@@ -417,14 +418,17 @@ export function TravelCustomizerModal({
               </div>
               <div>
                 <label htmlFor="cust-phone" className="block text-xs font-medium text-[#1E1B4B] mb-1">
-                  Phone *
+                  Phone * (10 digits)
                 </label>
                 <input
                   id="cust-phone"
                   type="tel"
+                  inputMode="numeric"
+                  pattern="[0-9]{10}"
+                  maxLength={10}
                   value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="+91 8270365531"
+                  onChange={(e) => setCustomerPhone(sanitizePhoneInput(e.target.value))}
+                  placeholder="8270365531"
                   className="w-full px-3 py-2.5 rounded-xl border border-[#1E1B4B]/15 text-sm"
                 />
               </div>

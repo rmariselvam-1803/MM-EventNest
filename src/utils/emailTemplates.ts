@@ -37,6 +37,17 @@ export interface LoginNotificationEmailInput {
   loginChannel?: string;
 }
 
+export interface CustomizationEmailInput {
+  recipientEmail: string;
+  customerName: string;
+  requestId: string;
+  categoryLabel: string;
+  packageTitle: string;
+  eventDate: string;
+  location: string;
+  notes?: string;
+}
+
 export interface RenderedEmailTemplate {
   subject: string;
   html: string;
@@ -293,6 +304,7 @@ export function buildLoginSuccessEmail(
     }
   })();
 
+  const channelLabel = escapeHtml(input.loginChannel || 'Account Sign-In');
   const subject = 'MM EventNest · Login Successful Notification';
 
   const bodyHtml = `
@@ -307,6 +319,10 @@ export function buildLoginSuccessEmail(
         <tr>
           <td style="padding:6px 0;font-size:13px;color:#64748B;">Account Email</td>
           <td align="right" style="padding:6px 0;font-size:13px;font-weight:700;color:#1E1B4B;">${safeEmail}</td>
+        </tr>
+        <tr>
+          <td style="padding:6px 0;font-size:13px;color:#64748B;">Activity</td>
+          <td align="right" style="padding:6px 0;font-size:13px;font-weight:600;color:#1E1B4B;">${channelLabel}</td>
         </tr>
         <tr>
           <td style="padding:6px 0;font-size:13px;color:#64748B;">Sign-In Time (IST)</td>
@@ -332,11 +348,76 @@ export function buildLoginSuccessEmail(
     `MM EventNest - Login Successful`,
     ``,
     `Hello ${input.userName || 'Guest'},`,
-    `Your MM EventNest account (${input.recipientEmail}) was just signed in successfully.`,
+    `Your MM EventNest account (${input.recipientEmail}) was just signed in successfully (${input.loginChannel || 'Account Sign-In'}).`,
     `Sign-In Time (IST): ${formattedTime}`,
     ``,
     `If this wasn't you, please contact EventNest support immediately.`,
   ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function buildCustomizationConfirmationEmail(
+  input: CustomizationEmailInput
+): RenderedEmailTemplate {
+  const safeName = escapeHtml(input.customerName || 'Guest');
+  const safeReqId = escapeHtml(input.requestId);
+  const safeCategory = escapeHtml(input.categoryLabel);
+  const safePkg = escapeHtml(input.packageTitle);
+  const safeDate = escapeHtml(input.eventDate);
+  const safeLoc = escapeHtml(input.location);
+  const safeNotes = input.notes ? escapeHtml(input.notes) : '';
+
+  const subject = `Custom Booking Request Confirmed · ${input.categoryLabel} (${input.requestId})`;
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#1E293B;">
+      Dear <strong>${safeName}</strong>,
+    </p>
+    <p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:#475569;">
+      Your customized booking request has been registered with MM EventNest. Our concierge team will follow up promptly with your tailored schedule and quotation.
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#FAF8F5;border-radius:16px;border:1px solid #EDE9FE;padding:18px 20px;">
+      <tr>
+        <td style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Request Reference</td>
+        <td align="right" style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:700;color:#4C1D95;">${safeReqId}</td>
+      </tr>
+      <tr>
+        <td style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Category</td>
+        <td align="right" style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safeCategory}</td>
+      </tr>
+      <tr>
+        <td style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Selection</td>
+        <td align="right" style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safePkg}</td>
+      </tr>
+      <tr>
+        <td style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;color:#64748B;">Preferred Date</td>
+        <td align="right" style="padding:7px 0;border-bottom:1px solid #EDE9FE;font-size:13px;font-weight:600;color:#1E1B4B;">${safeDate}</td>
+      </tr>
+      <tr>
+        <td style="padding:7px 0;font-size:13px;color:#64748B;">Destination / Venue</td>
+        <td align="right" style="padding:7px 0;font-size:13px;font-weight:600;color:#1E1B4B;">${safeLoc}</td>
+      </tr>
+      ${safeNotes ? `<tr><td colspan="2" style="padding-top:10px;font-size:12px;color:#475569;"><strong>Notes:</strong> ${safeNotes}</td></tr>` : ''}
+    </table>`;
+
+  const html = wrapEmailShell(
+    'Custom Booking Request Received',
+    `Request ${input.requestId} for ${input.categoryLabel} recorded.`,
+    bodyHtml
+  );
+
+  const text = [
+    `MM EventNest - Custom Booking Request Received`,
+    ``,
+    `Dear ${input.customerName || 'Guest'},`,
+    `Reference: ${input.requestId}`,
+    `Service / Destination: ${input.categoryLabel} (${input.packageTitle})`,
+    `Date: ${input.eventDate}`,
+    `Location: ${input.location}`,
+    input.notes ? `Notes: ${input.notes}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   return { subject, html, text };
 }

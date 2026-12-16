@@ -133,7 +133,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     });
   });
 
-  app.post('/api/auth/signup', verifySameOrigin, (req, res) => {
+  app.post('/api/auth/signup', verifySameOrigin, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     const result = store.registerCustomer(req.body ?? {});
     if (!result.ok) {
@@ -142,7 +142,13 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     }
     const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
-    res.status(201).json({ authenticated: true, user: result.user, token });
+    const emailNotification = await emailService.sendLoginSuccessNotification({
+      recipientEmail: result.user.email,
+      userName: result.user.name,
+      loginTimestampIso: new Date().toISOString(),
+      loginChannel: 'New Account Registration & Sign-In',
+    });
+    res.status(201).json({ authenticated: true, user: result.user, token, emailNotification });
   });
 
   app.post('/api/auth/login', verifySameOrigin, async (req, res) => {
@@ -278,7 +284,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     '/api/travel/customizations',
     verifySameOrigin,
     customerAuth.requireCustomerAuth,
-    (req: CustomerAuthRequest, res) => {
+    async (req: CustomerAuthRequest, res) => {
       const session = req.customerSession!;
       const result = store.addTravelCustomization({
         ...(req.body ?? {}),
@@ -289,7 +295,17 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
         res.status(result.statusCode).json({ error: result.error });
         return;
       }
-      res.status(201).json({ request: result.request });
+      const emailNotification = await emailService.sendCustomizationConfirmation({
+        recipientEmail: result.request.customerEmail,
+        customerName: result.request.customerName,
+        requestId: result.request.id,
+        categoryLabel: `Travel · ${result.request.destinationName}`,
+        packageTitle: `${result.request.packageName} (${result.request.travellers} travellers)`,
+        eventDate: result.request.preferredDate,
+        location: result.request.destinationName,
+        notes: result.request.notes,
+      });
+      res.status(201).json({ request: result.request, emailNotification });
     }
   );
 
@@ -297,7 +313,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     '/api/services/customizations',
     verifySameOrigin,
     customerAuth.requireCustomerAuth,
-    (req: CustomerAuthRequest, res) => {
+    async (req: CustomerAuthRequest, res) => {
       const session = req.customerSession!;
       const result = store.addServiceCustomization({
         ...(req.body ?? {}),
@@ -308,7 +324,17 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
         res.status(result.statusCode).json({ error: result.error });
         return;
       }
-      res.status(201).json({ request: result.request });
+      const emailNotification = await emailService.sendCustomizationConfirmation({
+        recipientEmail: result.request.customerEmail,
+        customerName: result.request.customerName,
+        requestId: result.request.id,
+        categoryLabel: result.request.serviceTitle,
+        packageTitle: result.request.planName,
+        eventDate: result.request.eventDate,
+        location: result.request.location,
+        notes: result.request.customNotes,
+      });
+      res.status(201).json({ request: result.request, emailNotification });
     }
   );
 
@@ -367,8 +393,55 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.json({
       configured: emailService.isConfigured,
+      provider: emailService.provider,
+      emailFrom: emailService.fromAddress,
       logs: emailService.history,
     });
+  });
+
+  app.get('/api/admin/email-settings', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({
+      configured: emailService.isConfigured,
+      provider: emailService.provider,
+      emailFrom: emailService.fromAddress,
+      hasResendKey: Boolean((process.env.RESEND_API_KEY || '').trim()),
+      hasGmailSmtp: Boolean(
+        (process.env.GMAIL_USER || '').trim() && (process.env.GMAIL_APP_PASSWORD || '').trim()
+      ),
+    });
+  });
+
+  app.patch('/api/admin/email-settings', verifySameOrigin, (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const body = (req.body ?? {}) as {
+      resendApiKey?: string;
+      gmailUser?: string;
+      gmailAppPassword?: string;
+      emailFrom?: string;
+    };
+    emailService.configureFromCredentials(body);
+    if (!options.emailService) {
+      if (body.resendApiKey?.trim()) process.env.RESEND_API_KEY = body.resendApiKey.trim();
+      if (body.gmailUser?.trim()) process.env.GMAIL_USER = body.gmailUser.trim();
+      if (body.gmailAppPassword?.trim()) process.env.GMAIL_APP_PASSWORD = body.gmailAppPassword.trim();
+      if (body.emailFrom?.trim()) process.env.EMAIL_FROM = body.emailFrom.trim();
+    }
+    res.json({
+      configured: emailService.isConfigured,
+      provider: emailService.provider,
+      emailFrom: emailService.fromAddress,
+    });
+  });
+
+  app.post('/api/admin/email-test', verifySameOrigin, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const recipientEmail =
+      typeof req.body?.recipientEmail === 'string'
+        ? req.body.recipientEmail.trim()
+        : store.getOfficeSettings().email;
+    const emailNotification = await emailService.sendTestEmail(recipientEmail);
+    res.status(emailNotification.sent ? 200 : 400).json({ emailNotification });
   });
   app.get('/api/admin/dashboard', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');

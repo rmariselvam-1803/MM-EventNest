@@ -17,6 +17,15 @@ import {
   geocodeAddressQuery,
   reverseGeocodeCoordinates,
 } from '../../utils/contactInfo';
+import { isStrictTenDigitPhone, sanitizePhoneInput } from '../../utils/phone';
+import {
+  fetchAdminEmailLogs,
+  fetchAdminEmailSettings,
+  saveAdminEmailSettings,
+  sendAdminTestEmail,
+  type AdminEmailSettingsPayload,
+  type EmailNotificationResult,
+} from '../../utils/adminApi';
 
 interface AdminOfficeProps {
   officeSettings: OfficeSettings;
@@ -28,7 +37,7 @@ export function AdminOffice({ officeSettings, onSaveOffice }: AdminOfficeProps) 
   const [address, setAddress] = useState(officeSettings.address);
   const [latitude, setLatitude] = useState(String(officeSettings.latitude));
   const [longitude, setLongitude] = useState(String(officeSettings.longitude));
-  const [phone, setPhone] = useState(officeSettings.phone);
+  const [phone, setPhone] = useState(sanitizePhoneInput((officeSettings.phone || '').slice(-10)));
   const [email, setEmail] = useState(officeSettings.email);
   const [hours, setHours] = useState(officeSettings.hours);
 
@@ -38,13 +47,41 @@ export function AdminOffice({ officeSettings, onSaveOffice }: AdminOfficeProps) 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+  const [emailSettings, setEmailSettings] = useState<AdminEmailSettingsPayload | null>(null);
+  const [emailLogs, setEmailLogs] = useState<EmailNotificationResult[]>([]);
+  const [resendKeyInput, setResendKeyInput] = useState('');
+  const [emailFromInput, setEmailFromInput] = useState('MM EventNest <onboarding@resend.dev>');
+  const [testRecipient, setTestRecipient] = useState(officeSettings.email);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailStatusMsg, setEmailStatusMsg] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const loadEmailDiagnostics = async () => {
+    try {
+      const [settingsRes, logsRes] = await Promise.all([
+        fetchAdminEmailSettings(),
+        fetchAdminEmailLogs(),
+      ]);
+      setEmailSettings(settingsRes);
+      if (settingsRes.emailFrom) setEmailFromInput(settingsRes.emailFrom);
+      setEmailLogs(logsRes.logs || []);
+    } catch {
+      // Ignore quietly if session expired
+    }
+  };
+
+  useEffect(() => {
+    void loadEmailDiagnostics();
+  }, []);
 
   useEffect(() => {
     setOfficeName(officeSettings.officeName);
     setAddress(officeSettings.address);
     setLatitude(String(officeSettings.latitude));
     setLongitude(String(officeSettings.longitude));
-    setPhone(officeSettings.phone);
+    setPhone(sanitizePhoneInput((officeSettings.phone || '').slice(-10)));
     setEmail(officeSettings.email);
     setHours(officeSettings.hours);
   }, [officeSettings]);
@@ -121,6 +158,10 @@ export function AdminOffice({ officeSettings, onSaveOffice }: AdminOfficeProps) 
     e.preventDefault();
     if (!address.trim()) {
       setFeedback({ type: 'error', text: 'Office address cannot be empty.' });
+      return;
+    }
+    if (!isStrictTenDigitPhone(phone)) {
+      setFeedback({ type: 'error', text: 'Official phone number must be strictly 10 digits.' });
       return;
     }
     setSaving(true);
@@ -262,10 +303,13 @@ export function AdminOffice({ officeSettings, onSaveOffice }: AdminOfficeProps) 
                 </span>
               </label>
               <input
-                type="text"
+                type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                maxLength={10}
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+91 8270365531"
+                onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+                placeholder="8270365531"
                 className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm text-[#1E1B4B] focus:outline-none focus:border-[#4C1D95]"
               />
             </div>
@@ -345,6 +389,183 @@ export function AdminOffice({ officeSettings, onSaveOffice }: AdminOfficeProps) 
             <span>
               Last saved: {new Date(officeSettings.updatedAt).toLocaleDateString('en-IN')}
             </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Automated Email Delivery & Logs */}
+      <div className="rounded-3xl bg-white border border-[#1E1B4B]/10 p-6 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E1B4B]/10 pb-4">
+          <div>
+            <h2 className="font-serif text-xl font-bold text-[#1E1B4B] flex items-center gap-2">
+              <Mail className="w-5 h-5 text-[#4C1D95]" />
+              Automated Email Notifications (Tickets, Bookings &amp; Logins)
+            </h2>
+            <p className="text-xs text-[#6B7280] mt-1">
+              Automatically dispatches confirmation emails for concert tickets, event bookings, and
+              customer sign-ins using their entered email address.
+            </p>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-semibold ${
+              emailSettings?.configured
+                ? 'bg-[#DCFCE7] text-[#166534]'
+                : 'bg-[#FEF3C7] text-[#92400E]'
+            }`}
+          >
+            {emailSettings?.configured
+              ? `Live Delivery Active (${emailSettings.provider})`
+              : 'Waiting for Email Provider Key'}
+          </span>
+        </div>
+
+        {emailStatusMsg && (
+          <div
+            className={`rounded-2xl px-4 py-3 text-sm font-medium ${
+              emailStatusMsg.type === 'success'
+                ? 'bg-[#DCFCE7] text-[#166534] border border-[#16A34A]/20'
+                : 'bg-[#FEE2E2] text-[#991B1B] border border-[#DC2626]/20'
+            }`}
+          >
+            {emailStatusMsg.text}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-6 space-y-3">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[#6B7280]">
+              Resend API Key (Saved in Secure Backend Secrets)
+            </label>
+            <input
+              type="password"
+              value={resendKeyInput}
+              onChange={(e) => setResendKeyInput(e.target.value)}
+              placeholder={
+                emailSettings?.hasResendKey ? '•••••••• (key configured — paste to replace)' : 're_xxxxxxxxx'
+              }
+              className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-[#1E1B4B] focus:outline-none focus:border-[#4C1D95]"
+            />
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[#6B7280] pt-1">
+              Sender From Header
+            </label>
+            <input
+              type="text"
+              value={emailFromInput}
+              onChange={(e) => setEmailFromInput(e.target.value)}
+              placeholder="MM EventNest <onboarding@resend.dev>"
+              className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-[#1E1B4B] focus:outline-none focus:border-[#4C1D95]"
+            />
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                disabled={emailBusy}
+                onClick={async () => {
+                  setEmailBusy(true);
+                  setEmailStatusMsg(null);
+                  try {
+                    const updated = await saveAdminEmailSettings({
+                      resendApiKey: resendKeyInput.trim() || undefined,
+                      emailFrom: emailFromInput.trim() || undefined,
+                    });
+                    setResendKeyInput('');
+                    setEmailStatusMsg({
+                      type: 'success',
+                      text: updated.configured
+                        ? `Email provider (${updated.provider}) saved and activated.`
+                        : 'Saved sender header. Add a Resend API Key or server SMTP env vars to deliver external mail.',
+                    });
+                    await loadEmailDiagnostics();
+                  } catch (err) {
+                    setEmailStatusMsg({
+                      type: 'error',
+                      text: err instanceof Error ? err.message : 'Unable to save email settings.',
+                    });
+                  } finally {
+                    setEmailBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-full bg-[#4C1D95] text-white px-5 py-2.5 text-xs font-semibold hover:bg-[#3B0764] transition-colors disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5 text-[#F5B841]" />
+                Save Email Provider
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 space-y-3">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[#6B7280]">
+              Send Verification Test Email
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="email"
+                value={testRecipient}
+                onChange={(e) => setTestRecipient(e.target.value)}
+                placeholder="recipient@example.com"
+                className="flex-1 rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-[#1E1B4B] focus:outline-none focus:border-[#4C1D95]"
+              />
+              <button
+                type="button"
+                disabled={emailBusy || !testRecipient.trim()}
+                onClick={async () => {
+                  setEmailBusy(true);
+                  setEmailStatusMsg(null);
+                  try {
+                    const { emailNotification } = await sendAdminTestEmail(testRecipient.trim());
+                    setEmailStatusMsg({
+                      type: emailNotification.sent ? 'success' : 'error',
+                      text: emailNotification.sent
+                        ? `Test confirmation email delivered to ${emailNotification.recipient}.`
+                        : emailNotification.error || 'Delivery failed.',
+                    });
+                    await loadEmailDiagnostics();
+                  } catch (err) {
+                    setEmailStatusMsg({
+                      type: 'error',
+                      text: err instanceof Error ? err.message : 'Test email failed.',
+                    });
+                  } finally {
+                    setEmailBusy(false);
+                  }
+                }}
+                className="rounded-xl bg-[#F5B841] text-[#1E1B4B] px-4 py-2.5 text-xs font-bold hover:bg-[#eab308] transition-colors disabled:opacity-50"
+              >
+                Send Test Email
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-[#EDE9FE] bg-[#FAF8F5] p-3.5 max-h-44 overflow-y-auto space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4C1D95]">
+                Recent Dispatches ({emailLogs.length})
+              </p>
+              {emailLogs.length === 0 ? (
+                <p className="text-xs text-[#6B7280]">
+                  No email attempts recorded yet. Customer logins, concert tickets, and event
+                  bookings will appear here.
+                </p>
+              ) : (
+                emailLogs.slice(0, 6).map((entry, idx) => (
+                  <div
+                    key={`${entry.sentAt}-${idx}`}
+                    className="flex items-center justify-between gap-2 text-xs bg-white rounded-xl px-3 py-2 border border-[#1E1B4B]/5"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#1E1B4B] truncate">{entry.recipient}</p>
+                      <p className="text-[11px] text-[#6B7280] truncate">{entry.subject}</p>
+                    </div>
+                    <span
+                      className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                        entry.sent
+                          ? 'bg-[#DCFCE7] text-[#166534]'
+                          : 'bg-[#FEE2E2] text-[#991B1B]'
+                      }`}
+                    >
+                      {entry.sent ? 'Sent' : entry.provider === 'unconfigured' ? 'Unconfigured' : 'Failed'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       </div>

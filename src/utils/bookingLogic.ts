@@ -99,9 +99,9 @@ export function validateBookingStep(
     if (!emailPattern.test(draft.customerEmail.trim())) {
       errors.customerEmail = 'Please enter a valid email address.';
     }
-    const digitsOnly = draft.customerPhone.replace(/\D/g, '');
-    if (digitsOnly.length < 10) {
-      errors.customerPhone = 'Please enter a valid 10-digit phone number.';
+    const phoneTrimmed = draft.customerPhone.trim();
+    if (!/^\d{10}$/.test(phoneTrimmed)) {
+      errors.customerPhone = 'Please enter a valid 10-digit phone number (10 digits only).';
     }
   }
 

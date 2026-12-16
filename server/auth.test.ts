@@ -848,6 +848,17 @@ test('EmailNotificationService and Express API send automatic login, ticket, and
   assert.equal(concertRes.status, 201);
   const concertId = concertRes.json<{ concert: { id: string } }>().concert.id;
 
+  // Strict 10-digit phone rejection on signup
+  const badPhoneSignup = await invokeExpress(app, 'POST', '/api/auth/signup', {
+    body: {
+      name: 'Invalid Phone',
+      email: 'badphone@example.com',
+      phone: '98765432109',
+      password: 'Password@123',
+    },
+  });
+  assert.equal(badPhoneSignup.status, 400);
+
   const signupRes = await invokeExpress(app, 'POST', '/api/auth/signup', {
     body: {
       name: 'Priya Nair',
@@ -857,6 +868,11 @@ test('EmailNotificationService and Express API send automatic login, ticket, and
     },
   });
   assert.equal(signupRes.status, 201);
+  const signupBody = signupRes.json<{
+    emailNotification: { sent: boolean; recipient: string; kind: string };
+  }>();
+  assert.equal(signupBody.emailNotification.sent, true);
+  assert.equal(signupBody.emailNotification.recipient, 'priya.nair@example.com');
 
   // 1. Login triggers email notification to user's registered email
   const loginRes = await invokeExpress(app, 'POST', '/api/auth/login', {
@@ -899,6 +915,26 @@ test('EmailNotificationService and Express API send automatic login, ticket, and
   assert.ok(dispatchedTicketEmail.html.includes('MM Arena Night'));
   assert.ok(dispatchedTicketEmail.html.includes('A1, A2'));
 
+  // Strict 10-digit phone rejection on event booking (>10 digits / non-digits)
+  const badPhoneBooking = await invokeExpress(app, 'POST', '/api/bookings', {
+    headers: { 'X-Customer-Token': loginBody.token },
+    body: {
+      serviceId: 'wedding',
+      serviceTitle: 'Wedding Event Decoration',
+      planId: 'wed-premium',
+      planName: 'Premium',
+      eventDate: '2027-02-14',
+      city: 'Chennai',
+      venue: 'ITC Grand Chola',
+      guestCount: 300,
+      customerName: 'Priya Nair',
+      customerEmail: 'priya.wedding@example.com',
+      customerPhone: '+919876543210',
+      totalAmount: 49999,
+    },
+  });
+  assert.equal(badPhoneBooking.status, 400);
+
   // 3. Event booking triggers confirmation email to entered customerEmail
   const bookingRes = await invokeExpress(app, 'POST', '/api/bookings', {
     headers: { 'X-Customer-Token': loginBody.token },
@@ -925,12 +961,41 @@ test('EmailNotificationService and Express API send automatic login, ticket, and
   assert.equal(bookingBody.emailNotification.recipient, 'priya.wedding@example.com');
   assert.equal(bookingBody.emailNotification.kind, 'booking_confirmation');
 
-  // 4. Admin email logs endpoint exposes delivery records
+  // 3b. Service customization request triggers confirmation email too
+  const svcCustRes = await invokeExpress(app, 'POST', '/api/services/customizations', {
+    headers: { 'X-Customer-Token': loginBody.token },
+    body: {
+      serviceId: 'wedding',
+      planId: 'wed-royal',
+      eventDate: '2027-03-01',
+      location: 'Chennai',
+      expectedGuests: 500,
+      customerName: 'Priya Nair',
+      customerEmail: 'priya.custom@example.com',
+      customerPhone: '9876543210',
+      customNotes: 'Royal mandap florals',
+    },
+  });
+  assert.equal(svcCustRes.status, 201);
+  const svcCustBody = svcCustRes.json<{
+    emailNotification: { sent: boolean; recipient: string; kind: string };
+  }>();
+  assert.equal(svcCustBody.emailNotification.sent, true);
+  assert.equal(svcCustBody.emailNotification.recipient, 'priya.custom@example.com');
+  assert.equal(svcCustBody.emailNotification.kind, 'customization_confirmation');
+
+  // 4. Admin email logs & settings endpoints expose delivery records
   const logsRes = await invokeExpress(app, 'GET', '/api/admin/email-logs', {
     headers: { 'X-Admin-Token': adminToken },
   });
   assert.equal(logsRes.status, 200);
   const logsData = logsRes.json<{ configured: boolean; logs: { recipient: string; kind: string }[] }>();
   assert.equal(logsData.configured, true);
-  assert.equal(logsData.logs.length, 4); // 1 invalid attempt + 3 sent
+  assert.equal(logsData.logs.length, 6); // 1 invalid attempt + 5 sent
+
+  const settingsRes = await invokeExpress(app, 'GET', '/api/admin/email-settings', {
+    headers: { 'X-Admin-Token': adminToken },
+  });
+  assert.equal(settingsRes.status, 200);
+  assert.equal(settingsRes.json<{ configured: boolean }>().configured, true);
 });

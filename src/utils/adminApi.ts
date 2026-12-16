@@ -300,13 +300,16 @@ export async function createTravelCustomization(input: {
   customerEmail: string;
   customerPhone: string;
   notes?: string;
-}): Promise<{ request: TravelCustomizationRequest }> {
+}): Promise<{ request: TravelCustomizationRequest; emailNotification?: EmailNotificationResult }> {
   const res = await apiFetch('/api/travel/customizations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  return parseJsonResponse<{ request: TravelCustomizationRequest }>(res);
+  return parseJsonResponse<{
+    request: TravelCustomizationRequest;
+    emailNotification?: EmailNotificationResult;
+  }>(res);
 }
 
 export async function createServiceCustomization(input: {
@@ -323,13 +326,16 @@ export async function createServiceCustomization(input: {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
-}): Promise<{ request: ServiceCustomizationRequest }> {
+}): Promise<{ request: ServiceCustomizationRequest; emailNotification?: EmailNotificationResult }> {
   const res = await apiFetch('/api/services/customizations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  return parseJsonResponse<{ request: ServiceCustomizationRequest }>(res);
+  return parseJsonResponse<{
+    request: ServiceCustomizationRequest;
+    emailNotification?: EmailNotificationResult;
+  }>(res);
 }
 
 export async function fetchAdminSession(): Promise<AdminSessionPayload> {
@@ -944,4 +950,57 @@ export async function reviewAdminTravelCustomization(
     body: JSON.stringify({ status, quotedPrice, adminNote }),
   });
   return parseJsonResponse<{ request: TravelCustomizationRequest }>(res);
+}
+
+export interface AdminEmailSettingsPayload {
+  configured: boolean;
+  provider: string;
+  emailFrom: string;
+  hasResendKey: boolean;
+  hasGmailSmtp: boolean;
+}
+
+export async function fetchAdminEmailSettings(): Promise<AdminEmailSettingsPayload> {
+  const res = await apiFetch('/api/admin/email-settings', { cache: 'no-store' });
+  return parseJsonResponse<AdminEmailSettingsPayload>(res);
+}
+
+export async function saveAdminEmailSettings(input: {
+  resendApiKey?: string;
+  gmailUser?: string;
+  gmailAppPassword?: string;
+  emailFrom?: string;
+}): Promise<{ configured: boolean; provider: string; emailFrom: string }> {
+  const res = await apiFetch('/api/admin/email-settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return parseJsonResponse<{ configured: boolean; provider: string; emailFrom: string }>(res);
+}
+
+export async function fetchAdminEmailLogs(): Promise<{
+  configured: boolean;
+  provider?: string;
+  emailFrom?: string;
+  logs: EmailNotificationResult[];
+}> {
+  const res = await apiFetch('/api/admin/email-logs', { cache: 'no-store' });
+  return parseJsonResponse<{
+    configured: boolean;
+    provider?: string;
+    emailFrom?: string;
+    logs: EmailNotificationResult[];
+  }>(res);
+}
+
+export async function sendAdminTestEmail(
+  recipientEmail: string
+): Promise<{ emailNotification: EmailNotificationResult }> {
+  const res = await apiFetch('/api/admin/email-test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recipientEmail }),
+  });
+  return parseJsonResponse<{ emailNotification: EmailNotificationResult }>(res);
 }

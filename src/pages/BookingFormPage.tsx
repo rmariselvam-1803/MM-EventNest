@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { QRCodeGraphic, downloadQRCodePng } from '../components/QRCodeGraphic';
 import { VenueMapModal } from '../components/VenueMapModal';
+import { sanitizePhoneInput } from '../utils/phone';
 import type {
   Booking,
   BookingDraft,
@@ -90,7 +91,7 @@ export function BookingFormPage({
     guestCount: defaultService.isPerPerson ? 4 : 150,
     customerName: currentUser?.name || '',
     customerEmail: currentUser?.email || '',
-    customerPhone: currentUser?.phone || '',
+    customerPhone: sanitizePhoneInput((currentUser?.phone || '').slice(-10)),
     notes: '',
     selectedAddonIds: [],
     eventType: 'Wedding',
@@ -103,7 +104,8 @@ export function BookingFormPage({
       ...prev,
       customerName: prev.customerName || currentUser.name,
       customerEmail: prev.customerEmail || currentUser.email,
-      customerPhone: prev.customerPhone || currentUser.phone,
+      customerPhone:
+        prev.customerPhone || sanitizePhoneInput((currentUser.phone || '').slice(-10)),
     }));
   }, [currentUser]);
 
@@ -324,7 +326,8 @@ export function BookingFormPage({
             <p className="text-sm text-[#64748B] mt-2">
               Pass Reference{' '}
               <strong className="text-[#1E1B4B] font-mono tabular-nums">{confirmedBooking.id}</strong>{' '}
-              · Present this QR pass at check-in or venue coordination.
+              · Confirmation details sent to{' '}
+              <strong className="text-[#1E1B4B]">{confirmedBooking.customerEmail}</strong>.
             </p>
           </div>
 
@@ -998,13 +1001,22 @@ export function BookingFormPage({
                     <input
                       id="customer-phone"
                       type="tel"
-                      placeholder="+91 98401 22334"
+                      inputMode="numeric"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
+                      placeholder="9840122334"
                       value={draft.customerPhone}
                       onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, customerPhone: e.target.value }))
+                        setDraft((prev) => ({
+                          ...prev,
+                          customerPhone: sanitizePhoneInput(e.target.value),
+                        }))
                       }
                       className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
                     />
+                    <p className="text-[11px] text-[#64748B] mt-1">
+                      Strict 10-digit mobile number ({draft.customerPhone.length}/10 digits).
+                    </p>
                     {errors.customerPhone && (
                       <p className="text-xs text-[#DC2626] mt-1">{errors.customerPhone}</p>
                     )}

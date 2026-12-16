@@ -28,6 +28,7 @@ import type {
   TravelTransportPreference,
   UserAccount,
 } from '../src/types.ts';
+import { isStrictTenDigitPhone } from '../src/utils/phone.ts';
 import {
   calculateServiceCustomizationEstimate,
   calculateTravelCustomizationEstimate,
@@ -525,6 +526,9 @@ export class EventNestStore {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return { ok: false, error: 'Please enter a valid email address.', statusCode: 400 };
     }
+    if (cleanPhone && !isStrictTenDigitPhone(cleanPhone)) {
+      return { ok: false, error: 'Phone number must be strictly 10 digits.', statusCode: 400 };
+    }
     if (password.length < 6) {
       return { ok: false, error: 'Password must be at least 6 characters.', statusCode: 400 };
     }
@@ -1015,6 +1019,13 @@ export class EventNestStore {
         statusCode: 400,
       };
     }
+    if (!isStrictTenDigitPhone(input.customerPhone)) {
+      return {
+        ok: false,
+        error: 'Mobile number must be strictly 10 digits.',
+        statusCode: 400,
+      };
+    }
 
     const dest = this.destinations.find((d) => d.id === input.destinationId);
     if (!dest) {
@@ -1090,6 +1101,9 @@ export class EventNestStore {
   addBooking(input: Booking): { ok: true; booking: Booking } | { ok: false; error: string } {
     if (!input || !input.serviceId || !input.planId || !input.customerName?.trim()) {
       return { ok: false, error: 'Invalid booking payload.' };
+    }
+    if (!isStrictTenDigitPhone(input.customerPhone || '')) {
+      return { ok: false, error: 'Mobile number must be strictly 10 digits (10 digits only).' };
     }
 
     const service = this.services.find((s) => s.id === input.serviceId);
@@ -1598,6 +1612,13 @@ export class EventNestStore {
         statusCode: 400,
       };
     }
+    if (input.customerPhone?.trim() && !isStrictTenDigitPhone(input.customerPhone)) {
+      return {
+        ok: false,
+        error: 'Phone number must be strictly 10 digits (10 digits only).',
+        statusCode: 400,
+      };
+    }
 
     const service = this.services.find((s) => s.id === input.serviceId);
     if (!service) {
@@ -1848,6 +1869,9 @@ export class EventNestStore {
   addInquiry(input: NewInquiryInput): { ok: true; inquiry: ContactInquiry } | { ok: false; error: string } {
     if (!input?.name?.trim() || !input?.email?.trim() || !input?.message?.trim()) {
       return { ok: false, error: 'Name, email, and message are required.' };
+    }
+    if (input.phone?.trim() && !isStrictTenDigitPhone(input.phone)) {
+      return { ok: false, error: 'Phone number must be strictly 10 digits (10 digits only).' };
     }
     const inquiry: ContactInquiry = {
       id: `INQ-${Date.now().toString().slice(-5)}`,

@@ -180,8 +180,17 @@ function formatInrEdge(amount: number): string {
   return `₹${Math.round(Number(amount) || 0).toLocaleString('en-IN')}`;
 }
 
+function isStrictTenDigitPhone(value: string): boolean {
+  return /^\d{10}$/.test(value.trim());
+}
+
 async function dispatchEdgeEmail(params: {
-  kind: 'ticket_confirmation' | 'booking_confirmation' | 'login_notification';
+  kind:
+    | 'ticket_confirmation'
+    | 'booking_confirmation'
+    | 'customization_confirmation'
+    | 'login_notification'
+    | 'test_notification';
   recipientEmail: string;
   subject: string;
   html: string;
@@ -678,6 +687,7 @@ Deno.serve(async (req: Request) => {
       const password = String(body.password || '');
       if (name.length < 2) return errJson('Please enter your full name.', 400);
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return errJson('Please enter a valid email address.', 400);
+      if (phone && !isStrictTenDigitPhone(phone)) return errJson('Phone number must be strictly 10 digits.', 400);
       if (password.length < 6) return errJson('Password must be at least 6 characters.', 400);
 
       const { data: existing } = await supabase
@@ -707,7 +717,25 @@ Deno.serve(async (req: Request) => {
         { kind: 'customer', userId: id, email, name, expiresAt: Date.now() + 7 * 86400 * 1000 },
         secrets.sessionSecret
       );
-      return json({ authenticated: true, user, token }, 201);
+      const signupTimeIst = new Date().toLocaleString('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kolkata',
+      });
+      const emailNotification = await dispatchEdgeEmail({
+        kind: 'login_notification',
+        recipientEmail: email,
+        subject: 'MM EventNest · Account Created & Login Successful',
+        html: wrapEmailHtml(
+          'Welcome to MM EventNest',
+          `Account created and signed in (${email}).`,
+          `<p style="font-size:15px;margin:0 0 14px 0;">Hello <strong>${escapeHtmlStr(name)}</strong>,</p><p style="font-size:14px;color:#475569;margin:0 0 18px 0;">Your MM EventNest account has been created and signed in successfully.</p><div style="background:#FAF8F5;border:1px solid #EDE9FE;border-radius:14px;padding:16px;font-size:13px;"><div><strong>Email:</strong> ${escapeHtmlStr(email)}</div><div style="margin-top:6px;"><strong>Sign-In Time (IST):</strong> ${escapeHtmlStr(signupTimeIst)}</div></div>`
+        ),
+        text: `Welcome ${name}! Your MM EventNest account (${email}) is created and signed in (${signupTimeIst}).`,
+        relatedId: id,
+        secrets,
+      });
+      return json({ authenticated: true, user, token, emailNotification }, 201);
     }
 
     if (method === 'POST' && apiPath === '/api/auth/login') {
@@ -821,8 +849,12 @@ Deno.serve(async (req: Request) => {
       const eventDate = String(body.eventDate || '').trim();
       const city = String(body.city || '').trim();
       const venue = String(body.venue || '').trim();
+      const customerPhone = String(body.customerPhone || '').trim();
       if (!serviceId || !eventDate || !city || !venue) {
         return errJson('Service, event date, city, and venue are required.', 400);
+      }
+      if (!isStrictTenDigitPhone(customerPhone)) {
+        return errJson('Mobile number must be strictly 10 digits (10 digits only).', 400);
       }
       const { data: svcRow } = await supabase.from('services').select('*').eq('id', serviceId).maybeSingle();
       if (!svcRow) return errJson('Selected service does not exist.', 400);
@@ -973,8 +1005,12 @@ Deno.serve(async (req: Request) => {
       const body = await bodyJson();
       const name = String(body.name || '').trim();
       const email = String(body.email || '').trim();
+      const phone = String(body.phone || '').trim();
       const message = String(body.message || '').trim();
       if (!name || !email || !message) return errJson('Name, email, and message are required.', 400);
+      if (phone && !isStrictTenDigitPhone(phone)) {
+        return errJson('Phone number must be strictly 10 digits (10 digits only).', 400);
+      }
       const row = {
         id: `INQ-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
         name,
@@ -1008,6 +1044,10 @@ Deno.serve(async (req: Request) => {
       const session = await getCustomerSession();
       if (!session || session.kind !== 'customer') return errJson('Please sign in first.', 401);
       const body = await bodyJson();
+      const customerPhone = String(body.customerPhone || '').trim();
+      if (!isStrictTenDigitPhone(customerPhone)) {
+        return errJson('Mobile number must be strictly 10 digits (10 digits only).', 400);
+      }
       const { data: dest } = await supabase
         .from('travel_destinations')
         .select('*')
@@ -1033,7 +1073,7 @@ Deno.serve(async (req: Request) => {
         preferred_date: String(body.preferredDate || ''),
         customer_name: String(body.customerName || session.name),
         customer_email: String(body.customerEmail || session.email),
-        customer_phone: String(body.customerPhone || ''),
+        customer_phone: customerPhone,
         notes: body.notes ? String(body.notes) : null,
         estimated_price: null,
         requires_admin_approval: true,
@@ -1042,13 +1082,30 @@ Deno.serve(async (req: Request) => {
       };
       const { error } = await supabase.from('travel_customizations').insert(row);
       if (error) return errJson(error.message, 500);
-      return json({ request: mapTravelCustRow(row) }, 201);
+      const emailNotification = await dispatchEdgeEmail({
+        kind: 'customization_confirmation',
+        recipientEmail: row.customer_email,
+        subject: `Travel Customization Received · ${row.destination_name} (${row.id})`,
+        html: wrapEmailHtml(
+          'Custom Travel Request Received',
+          `Request ${row.id} recorded for ${row.destination_name}.`,
+          `<p style="font-size:15px;margin:0 0 14px 0;">Dear <strong>${escapeHtmlStr(row.customer_name)}</strong>,</p><p style="font-size:14px;color:#475569;margin:0 0 18px 0;">Your customized travel itinerary request <strong>${escapeHtmlStr(row.id)}</strong> for <strong>${escapeHtmlStr(row.destination_name)}</strong> (${escapeHtmlStr(row.package_name)}) on <strong>${escapeHtmlStr(row.preferred_date)}</strong> has been received.</p>`
+        ),
+        text: `Dear ${row.customer_name}, your custom travel request ${row.id} for ${row.destination_name} (${row.package_name}) on ${row.preferred_date} is received.`,
+        relatedId: row.id,
+        secrets,
+      });
+      return json({ request: mapTravelCustRow(row), emailNotification }, 201);
     }
 
     if (method === 'POST' && apiPath === '/api/services/customizations') {
       const session = await getCustomerSession();
       if (!session || session.kind !== 'customer') return errJson('Please sign in first.', 401);
       const body = await bodyJson();
+      const customerPhone = String(body.customerPhone || '').trim();
+      if (customerPhone && !isStrictTenDigitPhone(customerPhone)) {
+        return errJson('Phone number must be strictly 10 digits (10 digits only).', 400);
+      }
       const { data: svc } = await supabase
         .from('services')
         .select('*')
@@ -1080,13 +1137,26 @@ Deno.serve(async (req: Request) => {
         requires_admin_approval: true,
         customer_name: String(body.customerName || session.name),
         customer_email: String(body.customerEmail || session.email),
-        customer_phone: String(body.customerPhone || ''),
+        customer_phone: customerPhone,
         status: 'pending_quote',
         created_at: new Date().toISOString().slice(0, 10),
       };
       const { error } = await supabase.from('service_customizations').insert(row);
       if (error) return errJson(error.message, 500);
-      return json({ request: mapServiceCustRow(row) }, 201);
+      const emailNotification = await dispatchEdgeEmail({
+        kind: 'customization_confirmation',
+        recipientEmail: row.customer_email,
+        subject: `Custom Service Request Received · ${row.service_title} (${row.id})`,
+        html: wrapEmailHtml(
+          'Custom Event Request Received',
+          `Request ${row.id} recorded for ${row.service_title}.`,
+          `<p style="font-size:15px;margin:0 0 14px 0;">Dear <strong>${escapeHtmlStr(row.customer_name)}</strong>,</p><p style="font-size:14px;color:#475569;margin:0 0 18px 0;">Your custom booking request <strong>${escapeHtmlStr(row.id)}</strong> for <strong>${escapeHtmlStr(row.service_title)}</strong> (${escapeHtmlStr(row.plan_name)}) on <strong>${escapeHtmlStr(row.event_date)}</strong> at <strong>${escapeHtmlStr(row.location)}</strong> is confirmed.</p>`
+        ),
+        text: `Dear ${row.customer_name}, your custom booking request ${row.id} for ${row.service_title} (${row.plan_name}) on ${row.event_date} at ${row.location} is confirmed.`,
+        relatedId: row.id,
+        secrets,
+      });
+      return json({ request: mapServiceCustRow(row), emailNotification }, 201);
     }
 
     // Admin Auth
@@ -1128,10 +1198,80 @@ Deno.serve(async (req: Request) => {
           .select('*')
           .order('created_at', { ascending: false })
           .limit(100);
+        const activeResendKey = (Deno.env.get('RESEND_API_KEY') || secrets.resendApiKey || '').trim();
         return json({
-          configured: Boolean((Deno.env.get('RESEND_API_KEY') || secrets.resendApiKey || '').trim()),
-          logs: logs ?? [],
+          configured: Boolean(activeResendKey),
+          provider: activeResendKey ? 'resend' : 'unconfigured',
+          emailFrom:
+            (Deno.env.get('EMAIL_FROM') || secrets.emailFrom || '').trim() ||
+            'MM EventNest <onboarding@resend.dev>',
+          logs: (logs ?? []).map((l) => ({
+            id: l.id,
+            kind: l.kind,
+            recipient: l.recipient_email,
+            subject: l.subject,
+            sent: l.status === 'sent',
+            provider: l.provider,
+            messageId: l.message_id || undefined,
+            error: l.error_message || undefined,
+            sentAt: l.created_at,
+          })),
         });
+      }
+
+      if (method === 'GET' && apiPath === '/api/admin/email-settings') {
+        const hasResendKey = Boolean((Deno.env.get('RESEND_API_KEY') || secrets.resendApiKey || '').trim());
+        return json({
+          configured: hasResendKey,
+          provider: hasResendKey ? 'resend' : 'unconfigured',
+          emailFrom:
+            (Deno.env.get('EMAIL_FROM') || secrets.emailFrom || '').trim() ||
+            'MM EventNest <onboarding@resend.dev>',
+          hasResendKey,
+          hasGmailSmtp: false,
+        });
+      }
+
+      if (method === 'PATCH' && apiPath === '/api/admin/email-settings') {
+        const body = await bodyJson();
+        const patch: Record<string, unknown> = {};
+        if (typeof body.resendApiKey === 'string' && body.resendApiKey.trim()) {
+          patch.resend_api_key = body.resendApiKey.trim();
+        }
+        if (typeof body.emailFrom === 'string' && body.emailFrom.trim()) {
+          patch.email_from = body.emailFrom.trim();
+        }
+        if (Object.keys(patch).length > 0) {
+          await supabase.from('app_auth_secrets').update(patch).eq('id', 'primary');
+        }
+        const nextKey = String(patch.resend_api_key || Deno.env.get('RESEND_API_KEY') || secrets.resendApiKey || '').trim();
+        const nextFrom =
+          String(patch.email_from || Deno.env.get('EMAIL_FROM') || secrets.emailFrom || '').trim() ||
+          'MM EventNest <onboarding@resend.dev>';
+        return json({
+          configured: Boolean(nextKey),
+          provider: nextKey ? 'resend' : 'unconfigured',
+          emailFrom: nextFrom,
+        });
+      }
+
+      if (method === 'POST' && apiPath === '/api/admin/email-test') {
+        const body = await bodyJson();
+        const { data: off } = await supabase.from('office_settings').select('email').eq('id', 1).maybeSingle();
+        const recipient = String(body.recipientEmail || off?.email || '').trim();
+        const emailNotification = await dispatchEdgeEmail({
+          kind: 'test_notification',
+          recipientEmail: recipient,
+          subject: 'MM EventNest · Automated Email Delivery Verified',
+          html: wrapEmailHtml(
+            'Email Delivery Verified',
+            `Live automated email test to ${recipient}.`,
+            `<p style="font-size:15px;margin:0 0 12px 0;">Hello <strong>MM EventNest Team</strong>,</p><p style="font-size:14px;color:#475569;margin:0;">This confirms that automated customer emails for concert tickets, service bookings, and logins are actively delivering from your live Supabase Edge backend to <strong>${escapeHtmlStr(recipient)}</strong>.</p>`
+          ),
+          text: `MM EventNest automated email test succeeded for ${recipient}.`,
+          secrets,
+        });
+        return json({ emailNotification }, emailNotification.sent ? 200 : 400);
       }
 
       if (method === 'GET' && apiPath === '/api/admin/dashboard') {

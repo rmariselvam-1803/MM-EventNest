@@ -71,7 +71,35 @@ test('validateBookingStep catches missing required inputs and passes valid draft
   assert.ok(invalidStep2.venue);
   assert.ok(invalidStep2.guestCount);
 
-  const validStep3 = validateBookingStep(3, {
+  const invalidPhoneShort = validateBookingStep(3, {
+    serviceId: 'wedding',
+    planId: 'wed-premium',
+    eventDate: '2027-02-14',
+    city: 'Chennai',
+    venue: 'Taj Coromandel',
+    guestCount: 300,
+    customerName: 'Ananya Krishnan',
+    customerEmail: 'ananya@example.com',
+    customerPhone: '984012233',
+    notes: '',
+  });
+  assert.ok(invalidPhoneShort.customerPhone);
+
+  const invalidPhoneLong = validateBookingStep(3, {
+    serviceId: 'wedding',
+    planId: 'wed-premium',
+    eventDate: '2027-02-14',
+    city: 'Chennai',
+    venue: 'Taj Coromandel',
+    guestCount: 300,
+    customerName: 'Ananya Krishnan',
+    customerEmail: 'ananya@example.com',
+    customerPhone: '98401223345',
+    notes: '',
+  });
+  assert.ok(invalidPhoneLong.customerPhone);
+
+  const invalidPhonePrefix = validateBookingStep(3, {
     serviceId: 'wedding',
     planId: 'wed-premium',
     eventDate: '2027-02-14',
@@ -81,6 +109,20 @@ test('validateBookingStep catches missing required inputs and passes valid draft
     customerName: 'Ananya Krishnan',
     customerEmail: 'ananya@example.com',
     customerPhone: '+91 98401 22334',
+    notes: '',
+  });
+  assert.ok(invalidPhonePrefix.customerPhone);
+
+  const validStep3 = validateBookingStep(3, {
+    serviceId: 'wedding',
+    planId: 'wed-premium',
+    eventDate: '2027-02-14',
+    city: 'Chennai',
+    venue: 'Taj Coromandel',
+    guestCount: 300,
+    customerName: 'Ananya Krishnan',
+    customerEmail: 'ananya@example.com',
+    customerPhone: '9840122334',
     notes: '',
   });
   assert.deepEqual(validStep3, {});

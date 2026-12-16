@@ -1,8 +1,10 @@
 import nodemailer from 'nodemailer';
 import {
+  buildCustomizationConfirmationEmail,
   buildEventBookingConfirmationEmail,
   buildLoginSuccessEmail,
   buildTicketConfirmationEmail,
+  type CustomizationEmailInput,
   type EventBookingEmailInput,
   type LoginNotificationEmailInput,
   type RenderedEmailTemplate,
@@ -12,7 +14,9 @@ import {
 export type EmailNotificationKind =
   | 'ticket_confirmation'
   | 'booking_confirmation'
-  | 'login_notification';
+  | 'customization_confirmation'
+  | 'login_notification'
+  | 'test_notification';
 
 export type EmailProviderKind = 'resend' | 'smtp' | 'custom' | 'unconfigured';
 
@@ -115,15 +119,45 @@ export function createEnvEmailTransport(
 }
 
 export class EmailNotificationService {
-  private readonly transport: EmailTransportAdapter | null;
+  private transport: EmailTransportAdapter | null;
+  private emailFrom: string;
   public readonly history: EmailDispatchResult[] = [];
 
   constructor(transport?: EmailTransportAdapter | null, env: Record<string, string | undefined> = process.env) {
     this.transport = transport === undefined ? createEnvEmailTransport(env) : transport;
+    this.emailFrom = (env.EMAIL_FROM || '').trim() || 'MM EventNest <onboarding@resend.dev>';
   }
 
   get isConfigured(): boolean {
     return Boolean(this.transport);
+  }
+
+  get provider(): EmailProviderKind {
+    return this.transport?.provider ?? 'unconfigured';
+  }
+
+  get fromAddress(): string {
+    return this.emailFrom;
+  }
+
+  configureFromCredentials(config: {
+    resendApiKey?: string;
+    gmailUser?: string;
+    gmailAppPassword?: string;
+    emailFrom?: string;
+  }): void {
+    const nextEnv: Record<string, string | undefined> = {
+      RESEND_API_KEY: config.resendApiKey?.trim() || process.env.RESEND_API_KEY,
+      GMAIL_USER: config.gmailUser?.trim() || process.env.GMAIL_USER,
+      GMAIL_APP_PASSWORD: config.gmailAppPassword?.trim() || process.env.GMAIL_APP_PASSWORD,
+      SMTP_HOST: process.env.SMTP_HOST,
+      SMTP_PORT: process.env.SMTP_PORT,
+      SMTP_USER: process.env.SMTP_USER,
+      SMTP_PASS: process.env.SMTP_PASS,
+      EMAIL_FROM: config.emailFrom?.trim() || process.env.EMAIL_FROM || this.emailFrom,
+    };
+    this.emailFrom = nextEnv.EMAIL_FROM || this.emailFrom;
+    this.transport = createEnvEmailTransport(nextEnv);
   }
 
   private async dispatch(
@@ -225,5 +259,28 @@ export class EmailNotificationService {
       input.recipientEmail,
       buildLoginSuccessEmail(input)
     );
+  }
+
+  async sendCustomizationConfirmation(
+    input: CustomizationEmailInput
+  ): Promise<EmailDispatchResult> {
+    return this.dispatch(
+      'customization_confirmation',
+      input.recipientEmail,
+      buildCustomizationConfirmationEmail(input)
+    );
+  }
+
+  async sendTestEmail(recipientEmail: string): Promise<EmailDispatchResult> {
+    const template = buildLoginSuccessEmail({
+      recipientEmail,
+      userName: 'EventNest Admin Test',
+      loginTimestampIso: new Date().toISOString(),
+      loginChannel: 'SMTP / Email Delivery Verification',
+    });
+    return this.dispatch('test_notification', recipientEmail, {
+      ...template,
+      subject: 'MM EventNest · Automated Email Delivery Verified',
+    });
   }
 }

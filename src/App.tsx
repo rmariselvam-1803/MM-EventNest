@@ -733,12 +733,14 @@ export default function App() {
     customerEmail: string;
     customerPhone: string;
   }): Promise<ServiceCustomizationRequest> => {
-    const { request } = await createServiceCustomization(input);
+    const { request, emailNotification } = await createServiceCustomization(input);
     setServiceCustomizations((prev) => [request, ...prev]);
     addToast(
       'success',
       request.requiresAdminApproval ? 'Quotation Request Submitted' : 'Custom Request Submitted',
-      `${request.id} — ${request.serviceTitle} (${request.planName})`
+      emailNotification?.sent
+        ? `${request.id} submitted & confirmation emailed to ${emailNotification.recipient}.`
+        : `${request.id} — ${request.serviceTitle} (${request.planName})`
     );
     return request;
   };
@@ -1002,12 +1004,14 @@ export default function App() {
     customerPhone: string;
     notes?: string;
   }): Promise<TravelCustomizationRequest> => {
-    const { request } = await createTravelCustomization(input);
+    const { request, emailNotification } = await createTravelCustomization(input);
     setCustomizations((prev) => [request, ...prev]);
     addToast(
       'success',
       request.requiresAdminApproval ? 'Quotation Request Submitted' : 'Custom Package Submitted',
-      `${request.id} — ${request.destinationName} (${request.packageName})`
+      emailNotification?.sent
+        ? `${request.id} submitted & confirmation emailed to ${emailNotification.recipient}.`
+        : `${request.id} — ${request.destinationName} (${request.packageName})`
     );
     return request;
   };
@@ -1451,21 +1455,8 @@ export default function App() {
 
             {currentPage === 'auth' && (
               <AuthPage
-                onSuccessAuth={(user, mode, emailNotification) => {
+                onSuccessAuth={(user, _mode, emailNotification) => {
                   void handleCustomerAuthenticated(user, emailNotification);
-                  if (mode === 'signup') {
-                    addToast(
-                      'success',
-                      `Account created for ${user.name}`,
-                      'Your MM EventNest client lounge is ready.'
-                    );
-                  } else if (emailNotification?.sent) {
-                    addToast(
-                      'success',
-                      `Welcome back, ${user.name}`,
-                      `Login notification sent to ${emailNotification.recipient}.`
-                    );
-                  }
                   navigateTo('home');
                 }}
               />

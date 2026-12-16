@@ -4,6 +4,7 @@ import { IMAGES } from '../data/mockData';
 import { BrandLogo } from '../components/BrandLogo';
 import { SmartImage } from '../components/SmartImage';
 import { loginCustomer, signupCustomer, type EmailNotificationResult } from '../utils/adminApi';
+import { isStrictTenDigitPhone, sanitizePhoneInput } from '../utils/phone';
 import type { UserAccount } from '../types';
 
 interface AuthPageProps {
@@ -32,6 +33,10 @@ export function AuthPage({ onSuccessAuth }: AuthPageProps) {
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError('Please enter a valid email address.');
+      return;
+    }
+    if (mode === 'signup' && phone.trim() && !isStrictTenDigitPhone(phone)) {
+      setError('Phone number must be strictly 10 digits (10 digits only).');
       return;
     }
     if (password.trim().length < 6) {
@@ -158,14 +163,17 @@ export function AuthPage({ onSuccessAuth }: AuthPageProps) {
                 </div>
                 <div>
                   <label htmlFor="auth-phone" className="block text-sm font-medium text-[#1E1B4B] mb-1.5">
-                    Phone Number
+                    Phone Number (10 digits)
                   </label>
                   <input
                     id="auth-phone"
                     type="tel"
-                    placeholder="+91 98765 43210"
+                    inputMode="numeric"
+                    pattern="[0-9]{10}"
+                    maxLength={10}
+                    placeholder="9876543210"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
                     className="w-full px-4 py-3 rounded-xl border border-[#1E1B4B]/15 text-sm text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#4C1D95]"
                   />
                 </div>
