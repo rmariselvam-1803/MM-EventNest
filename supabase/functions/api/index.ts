@@ -158,6 +158,105 @@ async function getAuthSecrets() {
     adminUsername: String(data.admin_username),
     adminPasswordHash: String(data.admin_password_hash),
     sessionSecret: String(data.session_secret),
+    emailFrom: data.email_from ? String(data.email_from) : '',
+    resendApiKey: data.resend_api_key ? String(data.resend_api_key) : '',
+  };
+}
+
+function escapeHtmlStr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function wrapEmailHtml(title: string, preheader: string, bodyHtml: string): string {
+  return `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#FAF8F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1E293B;"><span style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtmlStr(preheader)}</span><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:32px 16px;background:#FAF8F5;"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;border:1px solid #E9E4F5;"><tr><td style="background:linear-gradient(135deg,#1E1B4B 0%,#4C1D95 100%);padding:28px 32px;"><div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#F5B841;font-weight:700;">MM EventNest · Celebrate Every Moment</div><h1 style="margin:10px 0 0 0;font-family:Georgia,serif;font-size:24px;color:#FFFFFF;">${escapeHtmlStr(title)}</h1></td></tr><tr><td style="padding:28px 32px;">${bodyHtml}</td></tr><tr><td style="background:#1E1B4B;padding:18px 32px;text-align:center;"><p style="margin:0;font-size:12px;color:#F5B841;font-weight:600;">MM EventNest Hospitality &amp; Live Events</p></td></tr></table></td></tr></table></body></html>`;
+}
+
+function formatInrEdge(amount: number): string {
+  return `₹${Math.round(Number(amount) || 0).toLocaleString('en-IN')}`;
+}
+
+async function dispatchEdgeEmail(params: {
+  kind: 'ticket_confirmation' | 'booking_confirmation' | 'login_notification';
+  recipientEmail: string;
+  subject: string;
+  html: string;
+  text: string;
+  relatedId?: string;
+  secrets: { emailFrom?: string; resendApiKey?: string };
+}) {
+  const recipient = params.recipientEmail.trim();
+  const sentAt = new Date().toISOString();
+  const resendKey = (Deno.env.get('RESEND_API_KEY') || params.secrets.resendApiKey || '').trim();
+  const fromEmail =
+    (Deno.env.get('EMAIL_FROM') || params.secrets.emailFrom || '').trim() ||
+    'MM EventNest <onboarding@resend.dev>';
+
+  let sent = false;
+  let provider = 'unconfigured';
+  let messageId: string | undefined;
+  let errorMsg: string | undefined;
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    errorMsg = 'Invalid recipient email address.';
+  } else if (resendKey) {
+    provider = 'resend';
+    try {
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [recipient],
+          subject: params.subject,
+          html: params.html,
+          text: params.text,
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as { id?: string; message?: string };
+      if (!resp.ok) {
+        errorMsg = data.message || `Resend HTTP ${resp.status}`;
+      } else {
+        sent = true;
+        messageId = data.id;
+      }
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Email delivery error';
+    }
+  } else {
+    errorMsg =
+      'Email provider not configured. Add RESEND_API_KEY in Supabase Edge Secrets or app_auth_secrets.';
+  }
+
+  await supabase.from('email_logs').insert({
+    id: `EML-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+    kind: params.kind,
+    recipient_email: recipient,
+    subject: params.subject,
+    status: sent ? 'sent' : provider === 'unconfigured' ? 'unconfigured' : 'failed',
+    provider,
+    message_id: messageId ?? null,
+    error_message: errorMsg ?? null,
+    related_id: params.relatedId ?? null,
+    created_at: sentAt,
+  });
+
+  return {
+    sent,
+    provider,
+    recipient,
+    subject: params.subject,
+    kind: params.kind,
+    messageId,
+    error: errorMsg,
+    sentAt,
   };
 }
 
@@ -642,7 +741,25 @@ Deno.serve(async (req: Request) => {
         },
         secrets.sessionSecret
       );
-      return json({ authenticated: true, user, token });
+      const loginTimeIst = new Date().toLocaleString('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kolkata',
+      });
+      const emailNotification = await dispatchEdgeEmail({
+        kind: 'login_notification',
+        recipientEmail: row.email,
+        subject: 'MM EventNest · Login Successful Notification',
+        html: wrapEmailHtml(
+          'Login Successful',
+          `New sign-in to MM EventNest (${row.email}).`,
+          `<p style="font-size:15px;margin:0 0 14px 0;">Hello <strong>${escapeHtmlStr(row.name)}</strong>,</p><p style="font-size:14px;color:#475569;margin:0 0 18px 0;">Your MM EventNest account was just signed in successfully.</p><div style="background:#FAF8F5;border:1px solid #EDE9FE;border-radius:14px;padding:16px;font-size:13px;"><div><strong>Email:</strong> ${escapeHtmlStr(row.email)}</div><div style="margin-top:6px;"><strong>Sign-In Time (IST):</strong> ${escapeHtmlStr(loginTimeIst)}</div></div><p style="font-size:12px;color:#64748B;margin:16px 0 0 0;">If this wasn't you, please contact EventNest support immediately.</p>`
+        ),
+        text: `Hello ${row.name}, your MM EventNest account (${row.email}) was signed in on ${loginTimeIst}.`,
+        relatedId: row.id,
+        secrets,
+      });
+      return json({ authenticated: true, user, token, emailNotification });
     }
 
     if (method === 'POST' && apiPath === '/api/auth/logout') {
@@ -742,7 +859,20 @@ Deno.serve(async (req: Request) => {
       };
       const { error } = await supabase.from('bookings').insert(row);
       if (error) return errJson(error.message, 500);
-      return json({ booking: mapBookingRow(row) }, 201);
+      const emailNotification = await dispatchEdgeEmail({
+        kind: 'booking_confirmation',
+        recipientEmail: row.customer_email,
+        subject: `Event Booking Received · ${row.service_title} (${row.id})`,
+        html: wrapEmailHtml(
+          'Event Booking Confirmation',
+          `Reservation ${row.id} received for ${row.service_title}.`,
+          `<p style="font-size:15px;margin:0 0 14px 0;">Dear <strong>${escapeHtmlStr(row.customer_name)}</strong>,</p><p style="font-size:14px;color:#475569;margin:0 0 18px 0;">Your event booking request has been recorded with reference <strong>${escapeHtmlStr(row.id)}</strong>.</p><div style="background:#FAF8F5;border:1px solid #EDE9FE;border-radius:14px;padding:16px;font-size:13px;line-height:1.8;"><div><strong>Service:</strong> ${escapeHtmlStr(row.service_title)} (${escapeHtmlStr(row.plan_name)})</div><div><strong>Date:</strong> ${escapeHtmlStr(row.event_date)}</div><div><strong>Venue:</strong> ${escapeHtmlStr(row.venue)}, ${escapeHtmlStr(row.city)}</div><div><strong>Guests:</strong> ${row.guest_count}</div><div><strong>Total Value:</strong> ${escapeHtmlStr(formatInrEdge(row.total_amount))}</div><div><strong>30% Advance:</strong> ${escapeHtmlStr(formatInrEdge(row.advance_amount))}</div></div>`
+        ),
+        text: `Dear ${row.customer_name}, booking ${row.id} for ${row.service_title} (${row.plan_name}) on ${row.event_date} at ${row.venue}, ${row.city} is recorded.`,
+        relatedId: row.id,
+        secrets,
+      });
+      return json({ booking: mapBookingRow(row), emailNotification }, 201);
     }
 
     const cancelMatch = apiPath.match(/^\/api\/bookings\/([^/]+)\/cancel$/);
@@ -816,10 +946,24 @@ Deno.serve(async (req: Request) => {
       };
       const { error } = await supabase.from('ticket_orders').insert(orderRow);
       if (error) return errJson(error.message, 500);
+      const emailNotification = await dispatchEdgeEmail({
+        kind: 'ticket_confirmation',
+        recipientEmail: orderRow.holder_email,
+        subject: `Ticket Booking Confirmed · ${orderRow.concert_title} (${orderRow.ticket_code})`,
+        html: wrapEmailHtml(
+          'Concert Ticket Booking Confirmed',
+          `Your seats (${seatIds.join(', ')}) for ${orderRow.concert_title} are confirmed.`,
+          `<p style="font-size:15px;margin:0 0 14px 0;">Dear <strong>${escapeHtmlStr(orderRow.holder_name)}</strong>,</p><p style="font-size:14px;color:#475569;margin:0 0 18px 0;">Your concert ticket booking is confirmed. Present your Ticket Code below at the venue gate.</p><div style="background:#FAF8F5;border:2px dashed #4C1D95;border-radius:16px;padding:16px;text-align:center;margin-bottom:18px;"><div style="font-size:11px;color:#64748B;font-weight:700;">DIGITAL GATE PASS</div><div style="font-family:monospace;font-size:22px;font-weight:800;color:#1E1B4B;margin-top:4px;">${escapeHtmlStr(orderRow.ticket_code)}</div><div style="font-size:12px;color:#4C1D95;margin-top:4px;">Booking ID: ${escapeHtmlStr(orderRow.id)}</div></div><div style="font-size:13px;line-height:1.9;"><div><strong>Concert:</strong> ${escapeHtmlStr(orderRow.concert_title)} (${escapeHtmlStr(orderRow.artist)})</div><div><strong>Date &amp; Time:</strong> ${escapeHtmlStr(orderRow.concert_date)} · ${escapeHtmlStr(orderRow.concert_time)}</div><div><strong>Venue:</strong> ${escapeHtmlStr(orderRow.venue)}, ${escapeHtmlStr(orderRow.city)}</div><div><strong>Seats:</strong> ${escapeHtmlStr(seatIds.join(', '))}</div><div><strong>Total Paid (${escapeHtmlStr(orderRow.payment_method.toUpperCase())}):</strong> ${escapeHtmlStr(formatInrEdge(orderRow.total_paid))}</div></div>`
+        ),
+        text: `Concert Ticket Confirmed! Code: ${orderRow.ticket_code} | Concert: ${orderRow.concert_title} (${orderRow.concert_date} ${orderRow.concert_time}) | Venue: ${orderRow.venue}, ${orderRow.city} | Seats: ${seatIds.join(', ')} | Paid: ${formatInrEdge(orderRow.total_paid)}.`,
+        relatedId: orderRow.ticket_code,
+        secrets,
+      });
       return json(
         {
           order: mapTicketRow(orderRow),
           concert: mapConcertRow({ ...conRow, seats: nextSeats }),
+          emailNotification,
         },
         201
       );
@@ -977,6 +1121,18 @@ Deno.serve(async (req: Request) => {
     if (apiPath.startsWith('/api/admin')) {
       const admin = await getAdminSession();
       if (!admin) return errJson('Authentication required. Please log in as admin.', 401);
+
+      if (method === 'GET' && apiPath === '/api/admin/email-logs') {
+        const { data: logs } = await supabase
+          .from('email_logs')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(100);
+        return json({
+          configured: Boolean((Deno.env.get('RESEND_API_KEY') || secrets.resendApiKey || '').trim()),
+          logs: logs ?? [],
+        });
+      }
 
       if (method === 'GET' && apiPath === '/api/admin/dashboard') {
         const [svcR, destR, cityR, conR, bR, tR, inqR, tcR, scR, logR, offR] = await Promise.all([

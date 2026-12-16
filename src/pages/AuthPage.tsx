@@ -3,11 +3,15 @@ import { Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { IMAGES } from '../data/mockData';
 import { BrandLogo } from '../components/BrandLogo';
 import { SmartImage } from '../components/SmartImage';
-import { loginCustomer, signupCustomer } from '../utils/adminApi';
+import { loginCustomer, signupCustomer, type EmailNotificationResult } from '../utils/adminApi';
 import type { UserAccount } from '../types';
 
 interface AuthPageProps {
-  onSuccessAuth: (user: UserAccount, mode: 'login' | 'signup') => void;
+  onSuccessAuth: (
+    user: UserAccount,
+    mode: 'login' | 'signup',
+    emailNotification?: EmailNotificationResult
+  ) => void;
 }
 
 export function AuthPage({ onSuccessAuth }: AuthPageProps) {
@@ -53,7 +57,7 @@ export function AuthPage({ onSuccessAuth }: AuthPageProps) {
         setError('Unable to complete authentication.');
         return;
       }
-      onSuccessAuth(payload.user, mode);
+      onSuccessAuth(payload.user, mode, payload.emailNotification);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {

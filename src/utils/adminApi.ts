@@ -122,9 +122,21 @@ export interface AdminDashboardPayload extends StorefrontPayload {
   officeSettings: OfficeSettings;
 }
 
+export interface EmailNotificationResult {
+  sent: boolean;
+  provider: string;
+  recipient: string;
+  subject: string;
+  kind: string;
+  messageId?: string;
+  error?: string;
+  sentAt: string;
+}
+
 export interface CustomerSessionPayload {
   authenticated: boolean;
   user: UserAccount | null;
+  emailNotification?: EmailNotificationResult;
 }
 
 export interface CustomerOrdersPayload {
@@ -224,13 +236,15 @@ export async function fetchCustomerOrders(): Promise<CustomerOrdersPayload> {
   return parseJsonResponse<CustomerOrdersPayload>(res);
 }
 
-export async function createCustomerBooking(booking: Booking): Promise<{ booking: Booking }> {
+export async function createCustomerBooking(
+  booking: Booking
+): Promise<{ booking: Booking; emailNotification?: EmailNotificationResult }> {
   const res = await apiFetch('/api/bookings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(booking),
   });
-  return parseJsonResponse<{ booking: Booking }>(res);
+  return parseJsonResponse<{ booking: Booking; emailNotification?: EmailNotificationResult }>(res);
 }
 
 export async function cancelCustomerBooking(bookingId: string): Promise<{ booking: Booking }> {
@@ -242,13 +256,21 @@ export async function cancelCustomerBooking(bookingId: string): Promise<{ bookin
 
 export async function purchaseConcertTickets(
   order: TicketOrder
-): Promise<{ order: TicketOrder; concert: ConcertEvent }> {
+): Promise<{
+  order: TicketOrder;
+  concert: ConcertEvent;
+  emailNotification?: EmailNotificationResult;
+}> {
   const res = await apiFetch('/api/tickets', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(order),
   });
-  return parseJsonResponse<{ order: TicketOrder; concert: ConcertEvent }>(res);
+  return parseJsonResponse<{
+    order: TicketOrder;
+    concert: ConcertEvent;
+    emailNotification?: EmailNotificationResult;
+  }>(res);
 }
 
 export async function createContactInquiry(input: {

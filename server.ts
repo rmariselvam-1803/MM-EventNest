@@ -14,6 +14,7 @@ import {
   type CustomerAuthRequest,
 } from './server/auth.ts';
 import { EventNestStore } from './server/store.ts';
+import { EmailNotificationService } from './server/mailer.ts';
 import { createSupabaseBackendBridge } from './server/supabaseDb.ts';
 import { resolvePlaceImage } from './server/imageResolver.ts';
 import type { BookingStatus, SeatZone, ServiceId } from './src/types.ts';
@@ -49,6 +50,7 @@ function saveUploadedBase64Image(
 export interface ServerOptions {
   authManager?: AdminAuthManager;
   customerAuthManager?: CustomerAuthManager;
+  emailService?: EmailNotificationService;
   store?: EventNestStore;
   enableVite?: boolean;
   isProduction?: boolean;
@@ -60,6 +62,8 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
   const customerAuth =
     options.customerAuthManager ??
     new CustomerAuthManager(process.env.SESSION_SECRET || process.env.ADMIN_SESSION_SECRET);
+  const emailService =
+    options.emailService ?? new EmailNotificationService(undefined, process.env);
   const supabase = options.store ? null : createSupabaseBackendBridge(process.env);
   const store =
     options.store ??
@@ -141,7 +145,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.status(201).json({ authenticated: true, user: result.user, token });
   });
 
-  app.post('/api/auth/login', verifySameOrigin, (req, res) => {
+  app.post('/api/auth/login', verifySameOrigin, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     const result = store.authenticateCustomer(req.body ?? {});
     if (!result.ok) {
@@ -150,7 +154,12 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     }
     const { token } = customerAuth.createSessionToken(result.user);
     customerAuth.setSessionCookie(res, token, req);
-    res.json({ authenticated: true, user: result.user, token });
+    const emailNotification = await emailService.sendLoginSuccessNotification({
+      recipientEmail: result.user.email,
+      userName: result.user.name,
+      loginTimestampIso: new Date().toISOString(),
+    });
+    res.json({ authenticated: true, user: result.user, token, emailNotification });
   });
 
   app.post('/api/auth/logout', verifySameOrigin, (req, res) => {
@@ -169,7 +178,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     '/api/bookings',
     verifySameOrigin,
     customerAuth.requireCustomerAuth,
-    (req: CustomerAuthRequest, res) => {
+    async (req: CustomerAuthRequest, res) => {
       const session = req.customerSession!;
       const result = store.addBooking({
         ...(req.body ?? {}),
@@ -180,7 +189,20 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
         res.status(400).json({ error: result.error });
         return;
       }
-      res.status(201).json({ booking: result.booking });
+      const emailNotification = await emailService.sendEventBookingConfirmation({
+        recipientEmail: result.booking.customerEmail,
+        customerName: result.booking.customerName,
+        bookingId: result.booking.id,
+        serviceTitle: result.booking.serviceTitle,
+        planName: result.booking.planName,
+        eventDate: result.booking.eventDate,
+        venue: result.booking.venue,
+        city: result.booking.city,
+        guestCount: result.booking.guestCount,
+        totalAmount: result.booking.totalAmount,
+        advanceAmount: result.booking.advanceAmount,
+      });
+      res.status(201).json({ booking: result.booking, emailNotification });
     }
   );
 
@@ -206,7 +228,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     '/api/tickets',
     verifySameOrigin,
     customerAuth.requireCustomerAuth,
-    (req: CustomerAuthRequest, res) => {
+    async (req: CustomerAuthRequest, res) => {
       const session = req.customerSession!;
       const result = store.addTicketOrder({
         ...(req.body ?? {}),
@@ -217,7 +239,24 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
         res.status(result.statusCode).json({ error: result.error });
         return;
       }
-      res.status(201).json({ order: result.order, concert: result.concert });
+      const emailNotification = await emailService.sendTicketConfirmation({
+        recipientEmail: result.order.holderEmail,
+        holderName: result.order.holderName,
+        ticketCode: result.order.ticketCode,
+        bookingId: result.order.id,
+        concertTitle: result.order.concertTitle,
+        artist: result.order.artist,
+        concertDate: result.order.concertDate,
+        concertTime: result.order.concertTime,
+        venue: result.order.venue,
+        city: result.order.city,
+        seatIds: result.order.seatIds,
+        zones: result.order.zones,
+        totalPaid: result.order.totalPaid,
+        paymentMethod: result.order.paymentMethod,
+        purchasedAt: result.order.purchasedAt,
+      });
+      res.status(201).json({ order: result.order, concert: result.concert, emailNotification });
     }
   );
 
@@ -323,6 +362,14 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
 
   // Protect all remaining /api/admin/* endpoints
   app.use('/api/admin', auth.requireAdminAuth);
+
+  app.get('/api/admin/email-logs', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({
+      configured: emailService.isConfigured,
+      logs: emailService.history,
+    });
+  });
   app.get('/api/admin/dashboard', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.json(store.getAdminDashboard());
