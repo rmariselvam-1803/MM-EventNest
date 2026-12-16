@@ -160,6 +160,7 @@ async function getAuthSecrets() {
     sessionSecret: String(data.session_secret),
     emailFrom: data.email_from ? String(data.email_from) : '',
     resendApiKey: data.resend_api_key ? String(data.resend_api_key) : '',
+    brevoApiKey: data.brevo_api_key ? String(data.brevo_api_key) : '',
   };
 }
 
@@ -196,10 +197,11 @@ async function dispatchEdgeEmail(params: {
   html: string;
   text: string;
   relatedId?: string;
-  secrets: { emailFrom?: string; resendApiKey?: string };
+  secrets: { emailFrom?: string; resendApiKey?: string; brevoApiKey?: string };
 }) {
   const recipient = params.recipientEmail.trim();
   const sentAt = new Date().toISOString();
+  const brevoKey = (Deno.env.get('BREVO_API_KEY') || params.secrets.brevoApiKey || '').trim();
   const resendKey = (Deno.env.get('RESEND_API_KEY') || params.secrets.resendApiKey || '').trim();
   const fromEmail =
     (Deno.env.get('EMAIL_FROM') || params.secrets.emailFrom || '').trim() ||
@@ -212,6 +214,36 @@ async function dispatchEdgeEmail(params: {
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
     errorMsg = 'Invalid recipient email address.';
+  } else if (brevoKey) {
+    provider = 'brevo';
+    try {
+      const emailMatch = fromEmail.match(/<([^>]+)>/);
+      const senderEmail = emailMatch ? emailMatch[1].trim() : fromEmail.includes('@') ? fromEmail : 'rmariselvam2007@gmail.com';
+      const senderName = fromEmail.replace(/<[^>]+>/, '').trim() || 'MM EventNest';
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: senderEmail },
+          to: [{ email: recipient }],
+          subject: params.subject,
+          htmlContent: params.html,
+          textContent: params.text,
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as { messageId?: string; message?: string };
+      if (!resp.ok) {
+        errorMsg = data.message || `Brevo HTTP ${resp.status}`;
+      } else {
+        sent = true;
+        messageId = data.messageId;
+      }
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Brevo delivery error';
+    }
   } else if (resendKey) {
     provider = 'resend';
     try {
@@ -241,7 +273,7 @@ async function dispatchEdgeEmail(params: {
     }
   } else {
     errorMsg =
-      'Email provider not configured. Add RESEND_API_KEY in Supabase Edge Secrets or app_auth_secrets.';
+      'Email provider not configured. Add a Brevo API Key or Resend API Key in Admin -> Office & Location.';
   }
 
   await supabase.from('email_logs').insert({
@@ -1198,10 +1230,12 @@ Deno.serve(async (req: Request) => {
           .select('*')
           .order('created_at', { ascending: false })
           .limit(100);
+        const activeBrevoKey = (Deno.env.get('BREVO_API_KEY') || secrets.brevoApiKey || '').trim();
         const activeResendKey = (Deno.env.get('RESEND_API_KEY') || secrets.resendApiKey || '').trim();
+        const activeProvider = activeBrevoKey ? 'brevo' : activeResendKey ? 'resend' : 'unconfigured';
         return json({
-          configured: Boolean(activeResendKey),
-          provider: activeResendKey ? 'resend' : 'unconfigured',
+          configured: Boolean(activeBrevoKey || activeResendKey),
+          provider: activeProvider,
           emailFrom:
             (Deno.env.get('EMAIL_FROM') || secrets.emailFrom || '').trim() ||
             'MM EventNest <onboarding@resend.dev>',
@@ -1220,14 +1254,16 @@ Deno.serve(async (req: Request) => {
       }
 
       if (method === 'GET' && apiPath === '/api/admin/email-settings') {
+        const hasBrevoKey = Boolean((Deno.env.get('BREVO_API_KEY') || secrets.brevoApiKey || '').trim());
         const hasResendKey = Boolean((Deno.env.get('RESEND_API_KEY') || secrets.resendApiKey || '').trim());
         return json({
-          configured: hasResendKey,
-          provider: hasResendKey ? 'resend' : 'unconfigured',
+          configured: hasBrevoKey || hasResendKey,
+          provider: hasBrevoKey ? 'brevo' : hasResendKey ? 'resend' : 'unconfigured',
           emailFrom:
             (Deno.env.get('EMAIL_FROM') || secrets.emailFrom || '').trim() ||
             'MM EventNest <onboarding@resend.dev>',
           hasResendKey,
+          hasBrevoKey,
           hasGmailSmtp: false,
         });
       }
@@ -1235,6 +1271,9 @@ Deno.serve(async (req: Request) => {
       if (method === 'PATCH' && apiPath === '/api/admin/email-settings') {
         const body = await bodyJson();
         const patch: Record<string, unknown> = {};
+        if (typeof body.brevoApiKey === 'string' && body.brevoApiKey.trim()) {
+          patch.brevo_api_key = body.brevoApiKey.trim();
+        }
         if (typeof body.resendApiKey === 'string' && body.resendApiKey.trim()) {
           patch.resend_api_key = body.resendApiKey.trim();
         }
@@ -1244,13 +1283,14 @@ Deno.serve(async (req: Request) => {
         if (Object.keys(patch).length > 0) {
           await supabase.from('app_auth_secrets').update(patch).eq('id', 'primary');
         }
-        const nextKey = String(patch.resend_api_key || Deno.env.get('RESEND_API_KEY') || secrets.resendApiKey || '').trim();
+        const nextBrevo = String(patch.brevo_api_key || Deno.env.get('BREVO_API_KEY') || secrets.brevoApiKey || '').trim();
+        const nextResend = String(patch.resend_api_key || Deno.env.get('RESEND_API_KEY') || secrets.resendApiKey || '').trim();
         const nextFrom =
           String(patch.email_from || Deno.env.get('EMAIL_FROM') || secrets.emailFrom || '').trim() ||
           'MM EventNest <onboarding@resend.dev>';
         return json({
-          configured: Boolean(nextKey),
-          provider: nextKey ? 'resend' : 'unconfigured',
+          configured: Boolean(nextBrevo || nextResend),
+          provider: nextBrevo ? 'brevo' : nextResend ? 'resend' : 'unconfigured',
           emailFrom: nextFrom,
         });
       }
@@ -1393,6 +1433,37 @@ Deno.serve(async (req: Request) => {
         const { error } = await supabase.from('bookings').delete().eq('id', id);
         if (error) return errJson(error.message, 500);
         return json({ deleted: true, id });
+      }
+
+      const ticketDelMatch = apiPath.match(/^\/api\/admin\/tickets\/([^/]+)$/);
+      if (method === 'DELETE' && ticketDelMatch) {
+        const id = decodeURIComponent(ticketDelMatch[1]);
+        const { data: tRow } = await supabase.from('ticket_orders').select('*').eq('id', id).maybeSingle();
+        if (!tRow) return errJson('Ticket order not found.', 404);
+        let updatedConcert: Record<string, unknown> | undefined;
+        if (tRow.concert_id && Array.isArray(tRow.seat_ids) && tRow.seat_ids.length > 0) {
+          const { data: conRow } = await supabase
+            .from('concerts')
+            .select('*')
+            .eq('id', tRow.concert_id)
+            .maybeSingle();
+          if (conRow && Array.isArray(conRow.seats)) {
+            const releaseSet = new Set(tRow.seat_ids.map(String));
+            const nextSeats = conRow.seats.map((s: { id: string; status: string }) =>
+              releaseSet.has(s.id) ? { ...s, status: 'available' } : s
+            );
+            const { data: upCon } = await supabase
+              .from('concerts')
+              .update({ seats: nextSeats })
+              .eq('id', conRow.id)
+              .select('*')
+              .single();
+            if (upCon) updatedConcert = mapConcertRow(upCon);
+          }
+        }
+        const { error } = await supabase.from('ticket_orders').delete().eq('id', id);
+        if (error) return errJson(error.message, 500);
+        return json({ deleted: true, id, concert: updatedConcert });
       }
 
       // Service details & multi-image CRUD

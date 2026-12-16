@@ -406,7 +406,7 @@ export default function App() {
   const handleCustomerAuthenticated = useCallback(
     async (
       user: UserAccount,
-      emailNotification?: { sent: boolean; recipient: string; provider?: string }
+      emailNotification?: { sent: boolean; recipient: string; provider?: string; error?: string }
     ) => {
       setCurrentUser(user);
       await loadCustomerOrdersForSession();
@@ -417,6 +417,8 @@ export default function App() {
         `Signed in as ${user.name}`,
         emailNotification?.sent
           ? `Login notification emailed to ${emailNotification.recipient}.`
+          : emailNotification?.error
+          ? `Signed in cleanly. Email notification pending: ${emailNotification.error}`
           : 'Your bookings and passes are linked to your account.'
       );
       if (pending) {

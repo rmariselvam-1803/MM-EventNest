@@ -406,6 +406,7 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
       provider: emailService.provider,
       emailFrom: emailService.fromAddress,
       hasResendKey: Boolean((process.env.RESEND_API_KEY || '').trim()),
+      hasBrevoKey: Boolean((process.env.BREVO_API_KEY || '').trim()),
       hasGmailSmtp: Boolean(
         (process.env.GMAIL_USER || '').trim() && (process.env.GMAIL_APP_PASSWORD || '').trim()
       ),
@@ -416,12 +417,14 @@ export async function createServerApp(options: ServerOptions = {}): Promise<Expr
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     const body = (req.body ?? {}) as {
       resendApiKey?: string;
+      brevoApiKey?: string;
       gmailUser?: string;
       gmailAppPassword?: string;
       emailFrom?: string;
     };
     emailService.configureFromCredentials(body);
     if (!options.emailService) {
+      if (body.brevoApiKey?.trim()) process.env.BREVO_API_KEY = body.brevoApiKey.trim();
       if (body.resendApiKey?.trim()) process.env.RESEND_API_KEY = body.resendApiKey.trim();
       if (body.gmailUser?.trim()) process.env.GMAIL_USER = body.gmailUser.trim();
       if (body.gmailAppPassword?.trim()) process.env.GMAIL_APP_PASSWORD = body.gmailAppPassword.trim();

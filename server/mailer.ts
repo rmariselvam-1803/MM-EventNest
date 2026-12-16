@@ -18,7 +18,7 @@ export type EmailNotificationKind =
   | 'login_notification'
   | 'test_notification';
 
-export type EmailProviderKind = 'resend' | 'smtp' | 'custom' | 'unconfigured';
+export type EmailProviderKind = 'resend' | 'brevo' | 'smtp' | 'custom' | 'unconfigured';
 
 export interface EmailDispatchResult {
   sent: boolean;
@@ -50,8 +50,42 @@ export function isValidRecipientEmail(email: string): boolean {
 export function createEnvEmailTransport(
   env: Record<string, string | undefined> = process.env
 ): EmailTransportAdapter | null {
+  const brevoKey = (env.BREVO_API_KEY || '').trim();
   const resendKey = (env.RESEND_API_KEY || '').trim();
   const explicitFrom = (env.EMAIL_FROM || '').trim();
+
+  if (brevoKey) {
+    const emailMatch = explicitFrom.match(/<([^>]+)>/);
+    const senderEmail = emailMatch ? emailMatch[1].trim() : explicitFrom || 'rmariselvam2007@gmail.com';
+    const senderName = explicitFrom.replace(/<[^>]+>/, '').trim() || 'MM EventNest';
+    return {
+      provider: 'brevo',
+      async send({ to, subject, html, text }) {
+        const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: {
+            'api-key': brevoKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            sender: { name: senderName, email: senderEmail },
+            to: [{ email: to }],
+            subject,
+            htmlContent: html,
+            textContent: text,
+          }),
+        });
+        const payload = (await res.json().catch(() => ({}))) as {
+          messageId?: string;
+          message?: string;
+        };
+        if (!res.ok) {
+          throw new Error(payload.message || `Brevo HTTP ${res.status}`);
+        }
+        return { messageId: payload.messageId };
+      },
+    };
+  }
 
   if (resendKey) {
     const fromHeader = explicitFrom || 'MM EventNest <onboarding@resend.dev>';
@@ -142,11 +176,13 @@ export class EmailNotificationService {
 
   configureFromCredentials(config: {
     resendApiKey?: string;
+    brevoApiKey?: string;
     gmailUser?: string;
     gmailAppPassword?: string;
     emailFrom?: string;
   }): void {
     const nextEnv: Record<string, string | undefined> = {
+      BREVO_API_KEY: config.brevoApiKey?.trim() || process.env.BREVO_API_KEY,
       RESEND_API_KEY: config.resendApiKey?.trim() || process.env.RESEND_API_KEY,
       GMAIL_USER: config.gmailUser?.trim() || process.env.GMAIL_USER,
       GMAIL_APP_PASSWORD: config.gmailAppPassword?.trim() || process.env.GMAIL_APP_PASSWORD,

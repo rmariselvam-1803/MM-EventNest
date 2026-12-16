@@ -902,7 +902,7 @@ test('EmailNotificationService and Express API send automatic login, ticket, and
   });
   assert.equal(ticketRes.status, 201);
   const ticketBody = ticketRes.json<{
-    order: { ticketCode: string; holderEmail: string };
+    order: { id: string; ticketCode: string; holderEmail: string };
     emailNotification: { sent: boolean; recipient: string; kind: string };
   }>();
   assert.equal(ticketBody.emailNotification.sent, true);
@@ -998,4 +998,24 @@ test('EmailNotificationService and Express API send automatic login, ticket, and
   });
   assert.equal(settingsRes.status, 200);
   assert.equal(settingsRes.json<{ configured: boolean }>().configured, true);
+
+  // 5. Admin dashboard includes the concert ticket booking and deleting it frees seats A1, A2
+  const dashRes = await invokeExpress(app, 'GET', '/api/admin/dashboard', {
+    headers: { 'X-Admin-Token': adminToken },
+  });
+  assert.equal(dashRes.status, 200);
+  const dashData = dashRes.json<{ tickets: { id: string; ticketCode: string }[] }>();
+  assert.ok(dashData.tickets.some((t) => t.id === ticketBody.order.id));
+
+  const delTicketRes = await invokeExpress(app, 'DELETE', `/api/admin/tickets/${ticketBody.order.id}`, {
+    headers: { 'X-Admin-Token': adminToken },
+  });
+  assert.equal(delTicketRes.status, 200);
+  const delTicketData = delTicketRes.json<{
+    deleted: boolean;
+    concert: { seats: { id: string; status: string }[] };
+  }>();
+  assert.equal(delTicketData.deleted, true);
+  assert.equal(delTicketData.concert.seats.find((s) => s.id === 'A1')?.status, 'available');
+  assert.equal(delTicketData.concert.seats.find((s) => s.id === 'A2')?.status, 'available');
 });

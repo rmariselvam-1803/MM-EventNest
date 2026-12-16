@@ -10,6 +10,7 @@ import { ConcertsPage } from '../pages/ConcertsPage.tsx';
 import { BookingFormPage } from '../pages/BookingFormPage.tsx';
 import { MyTicketsPage } from '../pages/MyTicketsPage.tsx';
 import { ServiceDetailPage } from '../pages/ServiceDetailPage.tsx';
+import { AdminBookings } from '../pages/admin/AdminBookings.tsx';
 import { AdminPortal } from '../pages/admin/AdminPortal.tsx';
 import { INITIAL_SERVICES } from '../data/mockData.ts';
 import { INITIAL_TRAVEL_DESTINATIONS } from '../../server/travelSeed.ts';
@@ -131,6 +132,41 @@ test('AdminPortal renders protected tabs including Cities & Venues and Logout co
   assert.ok(html.includes('Contact Inquiries'));
   assert.ok(html.includes('Return to Customer Site'));
   assert.ok(html.includes('Logout'));
+
+  const bookingsMgmtHtml = renderToStaticMarkup(
+    createElement(AdminBookings, {
+      bookings: [],
+      tickets: [
+        {
+          id: 'TKT-2465',
+          ticketCode: 'MMT-2026-7827',
+          concertId: 'con-1',
+          concertTitle: 'HUKUM-TIGER KAH-HUKUM',
+          artist: 'Anirudh Ravichander',
+          concertDate: '2026-12-28',
+          concertTime: '7:30 PM',
+          venue: 'Nehru Indoor Stadium',
+          city: 'Chennai',
+          image: 'https://example.com/concert.jpg',
+          seatIds: ['A6'],
+          zones: ['vip'],
+          holderName: 'R.MARISELVAM',
+          holderEmail: 'rmariselvam2007@gmail.com',
+          paymentMethod: 'upi',
+          totalPaid: 1575,
+          purchasedAt: '2026-12-16',
+          scanned: false,
+        },
+      ],
+      onUpdateStatus: () => {},
+      onDeleteBooking: () => {},
+    })
+  );
+  assert.ok(bookingsMgmtHtml.includes('Concert Ticket Bookings'));
+  assert.ok(bookingsMgmtHtml.includes('MMT-2026-7827'));
+  assert.ok(bookingsMgmtHtml.includes('HUKUM-TIGER KAH-HUKUM'));
+  assert.ok(bookingsMgmtHtml.includes('rmariselvam2007@gmail.com'));
+  assert.ok(bookingsMgmtHtml.includes('Concert Tickets (1)'));
 });
 
 test('ConcertsPage renders All filter tabs and Book Tickets CTA button', () => {

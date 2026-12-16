@@ -49,8 +49,9 @@ export function AdminOffice({ officeSettings, onSaveOffice }: AdminOfficeProps) 
   );
   const [emailSettings, setEmailSettings] = useState<AdminEmailSettingsPayload | null>(null);
   const [emailLogs, setEmailLogs] = useState<EmailNotificationResult[]>([]);
+  const [brevoKeyInput, setBrevoKeyInput] = useState('');
   const [resendKeyInput, setResendKeyInput] = useState('');
-  const [emailFromInput, setEmailFromInput] = useState('MM EventNest <onboarding@resend.dev>');
+  const [emailFromInput, setEmailFromInput] = useState('MM EventNest <rmariselvam2007@gmail.com>');
   const [testRecipient, setTestRecipient] = useState(officeSettings.email);
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailStatusMsg, setEmailStatusMsg] = useState<{
@@ -434,25 +435,37 @@ export function AdminOffice({ officeSettings, onSaveOffice }: AdminOfficeProps) 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-6 space-y-3">
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#6B7280]">
-              Resend API Key (Saved in Secure Backend Secrets)
+              Brevo API Key (Recommended · Sends via Gmail to Any Email)
+            </label>
+            <input
+              type="password"
+              value={brevoKeyInput}
+              onChange={(e) => setBrevoKeyInput(e.target.value)}
+              placeholder={
+                emailSettings?.hasBrevoKey ? '•••••••• (Brevo configured — paste to replace)' : 'xkeysib-xxxxxxxxx'
+              }
+              className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-[#1E1B4B] focus:outline-none focus:border-[#4C1D95]"
+            />
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[#6B7280] pt-1">
+              Resend API Key (Optional Alternative)
             </label>
             <input
               type="password"
               value={resendKeyInput}
               onChange={(e) => setResendKeyInput(e.target.value)}
               placeholder={
-                emailSettings?.hasResendKey ? '•••••••• (key configured — paste to replace)' : 're_xxxxxxxxx'
+                emailSettings?.hasResendKey ? '•••••••• (Resend configured — paste to replace)' : 're_xxxxxxxxx'
               }
               className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-[#1E1B4B] focus:outline-none focus:border-[#4C1D95]"
             />
             <label className="block text-xs font-semibold uppercase tracking-wider text-[#6B7280] pt-1">
-              Sender From Header
+              Sender Email / From Header
             </label>
             <input
               type="text"
               value={emailFromInput}
               onChange={(e) => setEmailFromInput(e.target.value)}
-              placeholder="MM EventNest <onboarding@resend.dev>"
+              placeholder="MM EventNest <rmariselvam2007@gmail.com>"
               className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-sm text-[#1E1B4B] focus:outline-none focus:border-[#4C1D95]"
             />
             <div className="flex flex-wrap gap-2 pt-1">
@@ -464,15 +477,17 @@ export function AdminOffice({ officeSettings, onSaveOffice }: AdminOfficeProps) 
                   setEmailStatusMsg(null);
                   try {
                     const updated = await saveAdminEmailSettings({
+                      brevoApiKey: brevoKeyInput.trim() || undefined,
                       resendApiKey: resendKeyInput.trim() || undefined,
                       emailFrom: emailFromInput.trim() || undefined,
                     });
+                    setBrevoKeyInput('');
                     setResendKeyInput('');
                     setEmailStatusMsg({
                       type: 'success',
                       text: updated.configured
                         ? `Email provider (${updated.provider}) saved and activated.`
-                        : 'Saved sender header. Add a Resend API Key or server SMTP env vars to deliver external mail.',
+                        : 'Saved sender header. Add a Brevo or Resend API Key to deliver external mail.',
                     });
                     await loadEmailDiagnostics();
                   } catch (err) {
